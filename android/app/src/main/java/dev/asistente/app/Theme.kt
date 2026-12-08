@@ -8,12 +8,19 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.Typography
 
 /** Cómo elige la app su aspecto: siguiendo al sistema o fijo. Se guarda como texto en las preferencias. */
-enum class ThemeMode(val key: String, val label: String) {
-    System("system", "Automático"),
-    Light("light", "Claro"),
-    Dark("dark", "Oscuro");
+enum class ThemeMode(val key: String, val label: String, val icon: String) {
+    System("system", "Automático", "sun-moon"),
+    Light("light", "Claro", "sun"),
+    Dark("dark", "Oscuro", "moon");
 
     companion object {
         fun fromKey(key: String?): ThemeMode = entries.firstOrNull { it.key == key } ?: System
@@ -70,4 +77,24 @@ fun levelColor(level: String): Color {
         "attention" -> if (light) Color(0xFFEA580C) else Color(0xFFFB923C)
         else -> MaterialTheme.colorScheme.secondary
     }
+}
+
+/** Manrope (fuente variable con eje de peso): un `Font` por peso para que `FontWeight.X` funcione en todo el texto. */
+@OptIn(ExperimentalTextApi::class)
+val Manrope = FontFamily(
+    listOf(200, 300, 400, 500, 600, 700, 800).map { w ->
+        Font(R.font.manrope, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+    }
+)
+
+/** Tipografía de Material con Manrope en todos los estilos. */
+val AppTypography: Typography = Typography().let { t ->
+    fun TextStyle.m() = copy(fontFamily = Manrope)
+    Typography(
+        displayLarge = t.displayLarge.m(), displayMedium = t.displayMedium.m(), displaySmall = t.displaySmall.m(),
+        headlineLarge = t.headlineLarge.m(), headlineMedium = t.headlineMedium.m(), headlineSmall = t.headlineSmall.m(),
+        titleLarge = t.titleLarge.m(), titleMedium = t.titleMedium.m(), titleSmall = t.titleSmall.m(),
+        bodyLarge = t.bodyLarge.m(), bodyMedium = t.bodyMedium.m(), bodySmall = t.bodySmall.m(),
+        labelLarge = t.labelLarge.m(), labelMedium = t.labelMedium.m(), labelSmall = t.labelSmall.m(),
+    )
 }

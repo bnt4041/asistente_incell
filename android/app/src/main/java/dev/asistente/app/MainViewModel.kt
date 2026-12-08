@@ -1,7 +1,9 @@
 package dev.asistente.app
 
+import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
@@ -20,10 +22,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("asistente", Context.MODE_PRIVATE)
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private val chimePlayer = ChimePlayer()
 
     private val pc = PcHttp(app)
 
-    val client = AssistantClient(appVersion = pc.installed().second, onSpeak = ::speak)
+    val client = AssistantClient(appVersion = pc.installed().second, onSpeak = ::speak, onChime = chimePlayer::play)
 
     private val _settings = MutableStateFlow(
         ServerSettings(
@@ -33,6 +36,70 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     )
     val settings: StateFlow<ServerSettings> = _settings.asStateFlow()
+
+    // --- Micrófono del móvil: el PC lo pide (p. ej. el Traductor) y la app envía el audio por el WebSocket ---
+    private val mic = MicStreamer(sendFrame = client::sendAudio, onStopped = {
+        micWanted = false
+        client.sendMicState(false, "unavailable")
+    })
+
+    /** `true` mientras se está grabando: la app lo muestra siempre en la barra de estado. */
+    val micActive: StateFlow<Boolean> = mic.active
+
+    // La app debe pedir el permiso de micrófono a la persona (lo hace la pantalla).
+    private val _micPermissionNeeded = MutableStateFlow(false)
+    val micPermissionNeeded: StateFlow<Boolean> = _micPermissionNeeded.asStateFlow()
+
+    @Volatile private var micWanted = false
+    @Volatile private var micRate = MicCommand.DEFAULT_RATE
+
+    private fun hasMicPermission() =
+        getApplication<Application>().checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun onMicCommand(cmd: MicCommand) {
+        if (!cmd.on) {
+            micWanted = false
+            _micPermissionNeeded.value = false
+            mic.stop()
+            return
+        }
+        micWanted = true
+        micRate = cmd.rate
+        if (hasMicPermission()) startMic() else _micPermissionNeeded.value = true
+    }
+
+    private fun startMic() {
+        val ok = mic.start(micRate)
+        if (!ok) micWanted = false
+        client.sendMicState(ok, if (ok) null else "unavailable")
+    }
+
+    /** Resultado del diálogo de permiso de micrófono. */
+    fun onMicPermissionResult(granted: Boolean) {
+        _micPermissionNeeded.value = false
+        when {
+            !micWanted -> Unit
+            granted -> startMic()
+            else -> {
+                micWanted = false
+                client.sendMicState(false, "denied")
+            }
+        }
+    }
+
+    /** La app deja de estar a la vista: el micrófono no se queda abierto en segundo plano. */
+    fun onAppStopped() {
+        if (micWanted || mic.active.value) {
+            micWanted = false
+            _micPermissionNeeded.value = false
+            mic.stop()
+            client.sendMicState(false, "unavailable")
+        }
+    }
+
+    /** Iconos originales de los atajos (apps del móvil y logos que extrae el PC). */
+    val icons = IconLoader(app, settings)
 
     private val _themeMode = MutableStateFlow(ThemeMode.fromKey(prefs.getString("theme", null)))
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
@@ -159,6 +226,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        client.onMicCommand = ::onMicCommand
         tts = TextToSpeech(app) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale("es", "ES")
@@ -191,7 +259,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        mic.stop()
         client.close()
         tts?.shutdown()
+        chimePlayer.shutdown()
     }
 }

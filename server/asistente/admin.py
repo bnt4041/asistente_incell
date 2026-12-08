@@ -10,18 +10,25 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 import segno
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import __version__, claude_settings, protocol
 from .apk import apk_info
 from .ai import AIError, AIService
+from .llm.routes import build_llm_router
 from .apps import AppsCache
+from .appsys.catalog import RemoteCatalog
+from .appsys.manager import AppManager
+from .appsys.routes import build_apps_router
+from .appsys.stt import SttService
+from .claude_usage import LIMITS_FILE, ClaudeUsage
 from .arrange import ArrangeError, build_prompt, items_of, pack, parse_response, sanitize
 from .config import Config, config_path, data_dir, save_config
 from .hub import Hub
+from .icons import IconService, logo_version
 from .layout import LayoutError, LayoutStore, auto_landscape, normalize_layout, prune
 from .pairing import PairingStore
 from .secrets_store import default_store
@@ -51,6 +58,13 @@ def lan_ip() -> str:
 
 class SettingsIn(BaseModel):
     speak: bool | None = None
+    glow: bool | None = None
+    chime: Literal["off", "bell", "soft", "alert"] | None = None
+    blur: bool | None = None
+    idle_clock: bool | None = None
+    idle_seconds: int | None = Field(default=None, ge=10, le=3600)
+    clock_24h: bool | None = None
+    clock_seconds: bool | None = None
 
 
 class PluginIn(BaseModel):
@@ -100,8 +114,14 @@ def build_admin_router(
     runner: Runner | None = None,
     apps_cache: AppsCache | None = None,
     ai_service: AIService | None = None,
+    icon_service: IconService | None = None,
+    app_manager: AppManager | None = None,
+    stt_service: SttService | None = None,
+    remote_catalog: RemoteCatalog | None = None,
+    claude_usage: ClaudeUsage | None = None,
 ) -> APIRouter:
     ai_service = ai_service or AIService(default_store(config.path.parent if config.path else data_dir()))
+    icon_service = icon_service or IconService()
     shortcut_store = shortcut_store or ShortcutStore()
     layout_store = layout_store or LayoutStore()
     runner = runner or Runner()
@@ -116,6 +136,15 @@ def build_admin_router(
     def hooks_status() -> dict[str, Any]:
         return claude_settings.status(settings_file, hook_handler())
 
+    usage = claude_usage or ClaudeUsage(config.path.parent if config.path else None)
+
+    def statusline_command() -> str:
+        out = usage.limits_path or (data_dir() / LIMITS_FILE)
+        return claude_settings.statusline_command(out)
+
+    def claude_info() -> dict[str, Any]:
+        return {**usage.cached(), "statusline": claude_settings.statusline_status(settings_file, statusline_command())}
+
     @router.get("/status")
     async def status() -> dict[str, Any]:
         return {
@@ -125,12 +154,16 @@ def build_admin_router(
             "port": config.port,
             "host": lan_ip(),
             "speak": hub.speak_enabled,
+            "screen": hub.screen_settings,
+            "idle": hub.idle_items(),
             "clients": hub.clients_info(),
             "plugins": [
                 {"id": p.id, "title": p.title, "enabled": hub.is_enabled(p.id)}
                 for p in hub.plugins.values()
+                if not getattr(p, "is_app", False)  # las APPs se gestionan en su pestaña
             ],
             "hooks": hooks_status(),
+            "claude": claude_info(),
             "apk": {**apk_info(apk_provider()), "drop_dir": str(data_dir() / "apk")},
             "recent": list(hub.recent)[:20],
         }
@@ -150,11 +183,12 @@ def build_admin_router(
 
     @router.post("/settings")
     async def update_settings(body: SettingsIn) -> dict[str, Any]:
-        if body.speak is not None:
-            config.speak = body.speak
-            hub.speak_enabled = body.speak
+        for name, value in body.model_dump(exclude_none=True).items():
+            setattr(config, name, value)
+        hub.apply_config(config)
         save_config(config)
-        return {"ok": True, "speak": hub.speak_enabled}
+        await hub.push_screen()
+        return {"ok": True, "speak": hub.speak_enabled, "screen": hub.screen_settings}
 
     @router.post("/plugins/{plugin_id}")
     async def set_plugin(plugin_id: str, body: PluginIn) -> dict[str, Any]:
@@ -181,6 +215,18 @@ def build_admin_router(
         except claude_settings.SettingsError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return hooks_status()
+
+    @router.post("/claude/statusline")
+    async def statusline(body: HooksIn) -> dict[str, Any]:
+        """Activa o quita la línea de estado que guarda los límites del plan de Claude (no sustituye una propia)."""
+        try:
+            if body.action == "install":
+                claude_settings.install_statusline(settings_file, statusline_command())
+            else:
+                claude_settings.uninstall_statusline(settings_file)
+        except claude_settings.SettingsError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return claude_info()
 
     @router.post("/test")
     async def test(body: TestIn) -> dict[str, Any]:
@@ -215,7 +261,15 @@ def build_admin_router(
 
     @router.get("/shortcuts")
     async def list_shortcuts() -> dict[str, Any]:
-        return {"shortcuts": shortcut_store.list()}
+        return {"shortcuts": [{**s, "logo": logo_version(s)} for s in shortcut_store.list()]}
+
+    @router.get("/shortcuts/{sid}/icon")
+    async def shortcut_icon(sid: str) -> Response:
+        """Icono original del atajo (el de la app del PC o el favicon de la web)."""
+        png = await asyncio.to_thread(icon_service.get, find_shortcut(sid))
+        if png is None:
+            raise HTTPException(status_code=404, detail="sin icono")
+        return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
     @router.get("/shortcuts/catalog")
     async def shortcut_catalog(refresh: bool = False) -> dict[str, Any]:
@@ -376,6 +430,17 @@ def build_admin_router(
     async def ai_clear_key() -> dict[str, Any]:
         await asyncio.to_thread(ai_service.clear_key)
         return ai_service.status()
+
+    router.include_router(build_llm_router(ai_service))
+
+    # --- APPs ----------------------------------------------------------------------------------
+
+    if app_manager is not None:
+        router.include_router(
+            build_apps_router(
+                app_manager, hub, layout_store, ai_service, stt_service or SttService(None), remote_catalog or RemoteCatalog()
+            )
+        )
 
     return router
 

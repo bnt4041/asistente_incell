@@ -172,3 +172,69 @@ def uninstall(path: Path) -> None:
     _strip_ours(data)
     if json.dumps(data, sort_keys=True) != before:
         _write(path, data)
+
+
+# --- línea de estado (límites del plan para el widget «Equipo») -------------------------------------------
+
+STATUSLINE_MODULE = "asistente.claude_statusline"
+STATUSLINE_FLAG = "--claude-statusline"
+
+
+def statusline_command(out_file: Path, python: str | None = None) -> str:
+    """Comando de la línea de estado. Va en una sola cadena (la ejecuta la shell de Claude Code), con rutas con
+    `/` y solo entre comillas si tienen espacios, para que valga igual en Git Bash y en PowerShell."""
+
+    def quote(value: str) -> str:
+        return f'"{value}"' if " " in value else value
+
+    exe = Path(python or sys.executable).as_posix()
+    out = Path(out_file).as_posix()
+    if python is None and getattr(sys, "frozen", False):
+        return f"{quote(exe)} {STATUSLINE_FLAG} --out {quote(out)}"
+    return f"{quote(exe)} -m {STATUSLINE_MODULE} --out {quote(out)}"
+
+
+def _is_our_statusline(value: Any) -> bool:
+    command = value.get("command") if isinstance(value, dict) else None
+    return isinstance(command, str) and (STATUSLINE_MODULE in command or STATUSLINE_FLAG in command)
+
+
+def statusline_status(path: Path, expected: str) -> dict[str, Any]:
+    """`state`: `ok` (la nuestra, al día), `outdated` (la nuestra con otra ruta), `missing` (ninguna) o `other`
+    (el usuario ya tiene una línea de estado propia, que no se toca)."""
+    result: dict[str, Any] = {"state": "missing", "installed": False, "error": None}
+    try:
+        data = _load(path)
+    except SettingsError as exc:
+        result["error"] = str(exc)
+        return result
+    current = data.get("statusLine")
+    if current is None:
+        return result
+    if not _is_our_statusline(current):
+        result["state"] = "other"
+    elif current.get("command") == expected:
+        result.update(state="ok", installed=True)
+    else:
+        result["state"] = "outdated"
+    return result
+
+
+def install_statusline(path: Path, command: str) -> None:
+    data = _load(path)
+    current = data.get("statusLine")
+    if current is not None and not _is_our_statusline(current):
+        raise SettingsError("Ya tienes una línea de estado propia en Claude Code: no la sustituyo.")
+    new = {"type": "command", "command": command}
+    if current != new:
+        data["statusLine"] = new
+        _write(path, data)
+
+
+def uninstall_statusline(path: Path) -> None:
+    if not path.exists():
+        return
+    data = _load(path)
+    if _is_our_statusline(data.get("statusLine")):
+        del data["statusLine"]
+        _write(path, data)

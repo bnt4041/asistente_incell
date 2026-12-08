@@ -16,6 +16,8 @@ data class ShortcutSpec(
     val target: String,
     val kind: String,
     val value: String,
+    /** Huella del icono original que guarda el PC (vacía si no hay); la app lo pide a `/api/shortcut-icon/<id>`. */
+    val logo: String = "",
 ) {
     val isPc get() = target == "pc"
 }
@@ -84,6 +86,7 @@ object LayoutParser {
             target = target,
             kind = s.str("kind").orEmpty(),
             value = s.str("value").orEmpty(),
+            logo = s.str("logo").orEmpty(),
         )
     }
 }

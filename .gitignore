@@ -30,3 +30,6 @@ shortcuts.json
 secrets.json
 .env
 *.log
+# Certificado de firma del APK (secreto: haz copia de seguridad fuera del repositorio)
+*.jks
+android/signing/

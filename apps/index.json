@@ -1,0 +1,14 @@
+{
+  "apps": [
+    {
+      "id": "cronometro",
+      "name": "Cronómetro",
+      "repo": "https://github.com/bnt4041/asistente_incell",
+      "subdir": "apps/cronometro",
+      "description": "Cronómetro con vueltas. Ejemplo mínimo de APP.",
+      "author": "Asistente",
+      "icon": "⏱",
+      "version": "1.0.0"
+    }
+  ]
+}

@@ -1,0 +1,189 @@
+{
+  "id": "traductor",
+  "name": "Traductor",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "languages",
+  "size": "l",
+  "author": "Asistente",
+  "description": "Traduce en directo lo que suena en el PC, el micrófono del PC o el micrófono del móvil. La voz se reconoce en tu PC con Whisper (sin enviar audio a nadie) y solo el texto se traduce con la IA que elijas (la nube con tu clave, o un modelo local). La primera vez descarga el modelo de voz (75-480 MB según el que elijas).",
+  "permissions": [
+    "audio.pc",
+    "audio.mic",
+    "audio.phone",
+    "stt",
+    "ai"
+  ],
+  "settings": [
+    {
+      "key": "target",
+      "label": "Traducir a",
+      "type": "select",
+      "default": "es",
+      "options": [
+        {
+          "value": "es",
+          "label": "Español"
+        },
+        {
+          "value": "en",
+          "label": "Inglés"
+        },
+        {
+          "value": "fr",
+          "label": "Francés"
+        },
+        {
+          "value": "de",
+          "label": "Alemán"
+        },
+        {
+          "value": "it",
+          "label": "Italiano"
+        },
+        {
+          "value": "pt",
+          "label": "Portugués"
+        },
+        {
+          "value": "ca",
+          "label": "Catalán"
+        },
+        {
+          "value": "nl",
+          "label": "Neerlandés"
+        },
+        {
+          "value": "pl",
+          "label": "Polaco"
+        },
+        {
+          "value": "ru",
+          "label": "Ruso"
+        },
+        {
+          "value": "zh",
+          "label": "Chino"
+        },
+        {
+          "value": "ja",
+          "label": "Japonés"
+        },
+        {
+          "value": "ko",
+          "label": "Coreano"
+        },
+        {
+          "value": "ar",
+          "label": "Árabe"
+        }
+      ]
+    },
+    {
+      "key": "source",
+      "label": "Idioma que se habla",
+      "type": "select",
+      "default": "auto",
+      "options": [
+        {
+          "value": "auto",
+          "label": "Detectar automáticamente"
+        },
+        {
+          "value": "es",
+          "label": "Español"
+        },
+        {
+          "value": "en",
+          "label": "Inglés"
+        },
+        {
+          "value": "fr",
+          "label": "Francés"
+        },
+        {
+          "value": "de",
+          "label": "Alemán"
+        },
+        {
+          "value": "it",
+          "label": "Italiano"
+        },
+        {
+          "value": "pt",
+          "label": "Portugués"
+        },
+        {
+          "value": "ca",
+          "label": "Catalán"
+        },
+        {
+          "value": "nl",
+          "label": "Neerlandés"
+        },
+        {
+          "value": "pl",
+          "label": "Polaco"
+        },
+        {
+          "value": "ru",
+          "label": "Ruso"
+        },
+        {
+          "value": "zh",
+          "label": "Chino"
+        },
+        {
+          "value": "ja",
+          "label": "Japonés"
+        },
+        {
+          "value": "ko",
+          "label": "Coreano"
+        },
+        {
+          "value": "ar",
+          "label": "Árabe"
+        }
+      ]
+    },
+    {
+      "key": "model",
+      "label": "Calidad del reconocimiento de voz",
+      "type": "select",
+      "default": "base",
+      "options": [
+        {
+          "value": "tiny",
+          "label": "Rápido (tiny, ~75 MB)"
+        },
+        {
+          "value": "base",
+          "label": "Equilibrado (base, ~145 MB)"
+        },
+        {
+          "value": "small",
+          "label": "Preciso (small, ~480 MB)"
+        }
+      ]
+    },
+    {
+      "key": "ai_model",
+      "label": "IA que traduce (modelos de la pestaña IA)",
+      "type": "ai_model",
+      "default": ""
+    },
+    {
+      "key": "pc_device",
+      "label": "Salida de sonido del PC a escuchar (vacío = la predeterminada)",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "key": "mic_device",
+      "label": "Micrófono del PC (vacío = el predeterminado)",
+      "type": "text",
+      "default": ""
+    }
+  ]
+}

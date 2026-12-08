@@ -16,11 +16,14 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import org.json.JSONArray
+import okio.ByteString
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 const val PROTOCOL_VERSION = 1
+
+/** Si ya hay tanto audio sin enviar (bytes), se descartan tramas nuevas. ~1 MB ≈ 30 s a 16 kHz. */
+private const val MAX_AUDIO_QUEUE = 1_000_000L
 
 data class ServerSettings(val host: String = "", val port: Int = 8765, val token: String = "") {
     val isComplete get() = host.isNotBlank() && token.isNotBlank()
@@ -42,7 +45,11 @@ data class Notice(
  * Cliente del protocolo v1 (JSON sobre WebSocket). Reconecta solo, salvo si el token es incorrecto.
  * Los callbacks de OkHttp llegan en hilos de fondo: todo el estado se expone con StateFlow.
  */
-class AssistantClient(private val appVersion: String, private val onSpeak: (String) -> Unit) {
+class AssistantClient(
+    private val appVersion: String,
+    private val onSpeak: (String) -> Unit,
+    private val onChime: (String) -> Unit = {},
+) {
 
     private val http = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS)
@@ -59,6 +66,10 @@ class AssistantClient(private val appVersion: String, private val onSpeak: (Stri
     private val _uis = MutableStateFlow<Map<String, JSONObject>>(emptyMap())
     private val _notices = MutableStateFlow<List<Notice>>(emptyList())
     private val _layout = MutableStateFlow<LauncherLayout?>(null)
+    private val _screen = MutableStateFlow(ScreenConfig())
+
+    /** Aspecto del móvil (reloj en reposo, avisos) y elementos del reposo; valores por omisión hasta que el servidor los envíe. */
+    val screen: StateFlow<ScreenConfig> = _screen.asStateFlow()
 
     val state: StateFlow<Conn> = _state.asStateFlow()
     val lastError: StateFlow<String?> = _error.asStateFlow()
@@ -69,9 +80,30 @@ class AssistantClient(private val appVersion: String, private val onSpeak: (Stri
     /** Diseño del launcher (páginas + rejilla). `null` mientras el servidor no lo envíe: se usa la lista. */
     val layout: StateFlow<LauncherLayout?> = _layout.asStateFlow()
 
+    /** Orden del PC de empezar/parar el micrófono (llega en un hilo de fondo). Al cortarse el socket se envía "parar". */
+    @Volatile var onMicCommand: ((MicCommand) -> Unit)? = null
+
+    /** Pulsación de un botón de un widget. `false` si no hay conexión. */
+    fun widgetAction(widget: String, action: String, payload: JSONObject?): Boolean =
+        socket?.send(ClientMessages.action(widget, action, payload)) ?: false
+
+    /** Trama de audio del micrófono. Se descarta si la cola de envío ya va muy cargada (mejor perder audio que acumular retraso). */
+    fun sendAudio(frame: ByteArray): Boolean {
+        val s = socket ?: return false
+        if (s.queueSize() > MAX_AUDIO_QUEUE) return false
+        return s.send(ByteString.of(*frame))
+    }
+
+    fun sendMicState(ok: Boolean, reason: String? = null) {
+        socket?.send(ClientMessages.micState(ok, reason))
+    }
+
+    private fun stopMic() = onMicCommand?.invoke(MicCommand(on = false, rate = MicCommand.DEFAULT_RATE))
+
     fun connect(s: ServerSettings) {
         settings = s
         reconnectJob?.cancel()
+        stopMic()
         socket?.close(1000, null)
         socket = null
         if (!s.isComplete) {
@@ -132,7 +164,7 @@ class AssistantClient(private val appVersion: String, private val onSpeak: (Stri
                 .put("protocol", PROTOCOL_VERSION)
                 .put("token", s.token)
                 // Capacidades opcionales: este cliente sabe pintar el launcher con páginas y rejilla.
-                .put("features", JSONArray().put("layout"))
+                .put("features", ClientMessages.features())
                 .put(
                     "device",
                     JSONObject()
@@ -158,12 +190,14 @@ class AssistantClient(private val appVersion: String, private val onSpeak: (Stri
                 }
 
                 "layout" -> LayoutParser.parse(msg)?.let { _layout.value = it }
+                "screen" -> _screen.value = ScreenConfig.parse(msg)
 
                 "widget.state" -> {
                     val ui = msg.optJSONObject("ui") ?: return
                     _uis.update { it + (msg.optString("widget") to ui) }
                 }
 
+                "mic" -> onMicCommand?.invoke(MicCommand.parse(msg))
                 "notify" -> handleNotify(msg)
                 "notify.clear" -> removeNotice(msg.optString("id"))
                 "error" -> _error.value = msg.str("message")
@@ -179,9 +213,16 @@ class AssistantClient(private val appVersion: String, private val onSpeak: (Stri
                 body = msg.str("body").orEmpty(),
                 actions = actions,
             )
+            // El timbre suena una vez por aviso: una actualización del mismo id no vuelve a sonar.
+            val isNew = _notices.value.none { it.id == notice.id }
             _notices.update { list -> listOf(notice) + list.filterNot { it.id == notice.id } }
+            val chime = if (isNew) _screen.value.notices.chime else "off"
+            if (chime != "off") onChime(chime)
             if (msg.optBoolean("speak")) {
-                onSpeak(listOf(notice.title, notice.body).filter { it.isNotBlank() }.joinToString(". "))
+                val text = listOf(notice.title, notice.body).filter { it.isNotBlank() }.joinToString(". ")
+                val lead = chimeLeadMillis(chime)
+                // La voz empieza cuando acaba el timbre (sin bloquear ningún hilo).
+                if (lead > 0) scope.launch { delay(lead); onSpeak(text) } else onSpeak(text)
             }
             // Los avisos sin botones se retiran solos; los que esperan respuesta, cuando vence el servidor.
             if (actions.isEmpty()) {
@@ -197,6 +238,7 @@ class AssistantClient(private val appVersion: String, private val onSpeak: (Stri
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            stopMic()
             when (code) {
                 4401 -> {
                     _state.value = Conn.AuthFailed
@@ -216,6 +258,7 @@ class AssistantClient(private val appVersion: String, private val onSpeak: (Stri
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            stopMic()
             _state.value = Conn.Disconnected
             _error.value = t.message
             scheduleReconnect(s)

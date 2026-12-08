@@ -2,6 +2,9 @@
 // Todo el contenido dinámico se inserta con textContent (nunca innerHTML): los textos de los
 // avisos pueden venir de nombres de carpeta o mensajes ajenos.
 
+import { icon, glyph, hasIcon } from "./icons.js";
+
+export { icon, glyph, hasIcon };
 export const $ = (selector) => document.querySelector(selector);
 
 export function h(tag, props = {}, ...children) {
@@ -14,6 +17,29 @@ export function h(tag, props = {}, ...children) {
     else el.setAttribute(key, value);
   }
   for (const child of children.flat()) if (child != null) el.append(child);
+  return el;
+}
+
+/** Contenido de un botón: icono Lucide + texto (`name` vacío: solo el texto). Sirve como hijo de `h()`. */
+export function label(name, text) {
+  return h("span", { class: "with-icon" }, name ? glyph(name) : null, h("span", { text }));
+}
+
+/**
+ * Icono de un atajo: su emoji, que se sustituye por el logo original (icono de la app del PC o
+ * favicon de la web) en cuanto carga. Si no hay logo o falla, se queda el emoji.
+ */
+export function iconEl(sc, className) {
+  const el = h("span", { class: className }, glyph(sc.icon || "app-window"));
+  if (sc.logo && sc.id) {
+    const img = new Image();
+    img.className = "logo";
+    img.alt = "";
+    img.decoding = "async";
+    img.draggable = false;
+    img.addEventListener("load", () => el.replaceChildren(img), { once: true });
+    img.src = `/admin/shortcuts/${encodeURIComponent(sc.id)}/icon?v=${encodeURIComponent(sc.logo)}`;
+  }
   return el;
 }
 

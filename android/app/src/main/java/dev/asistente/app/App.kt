@@ -1,6 +1,14 @@
 package dev.asistente.app
 
+import android.Manifest
+import android.os.Build
+import android.os.SystemClock
 import android.widget.Toast
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.draw.blur
+import kotlinx.coroutines.delay
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +57,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+/** `touchAt` mientras el reposo está impedido (ajustes, diálogo, pantalla completa, aviso): «aún sin contar». */
+private const val PENDING_TOUCH = Long.MIN_VALUE
+
 @Composable
 fun App(vm: MainViewModel) {
     val conn by vm.client.state.collectAsStateWithLifecycle()
@@ -66,6 +77,33 @@ fun App(vm: MainViewModel) {
     val update by vm.update.collectAsStateWithLifecycle()
     var showSettings by remember { mutableStateOf(false) }
     var showUpdate by remember { mutableStateOf(false) }
+    val screen by vm.client.screen.collectAsStateWithLifecycle()
+
+    // Reposo: sin tocar el móvil durante `idle_seconds` se muestra el reloj. `touchAt` = último toque (o PENDING
+    // mientras algo lo impide: ajustes, diálogos, pantalla completa de una APP o un aviso en pantalla).
+    var touchAt by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    var idle by remember { mutableStateOf(false) }
+    val blocked = showSettings || showUpdate || pending != null || !settings.isComplete || ScreenBusy.busy
+    val hasNotices = notices.isNotEmpty()
+    LaunchedEffect(touchAt, screen.clock, blocked, hasNotices) {
+        if (blocked || hasNotices) {
+            idle = false
+            if (touchAt != PENDING_TOUCH) touchAt = PENDING_TOUCH
+            return@LaunchedEffect
+        }
+        if (touchAt == PENDING_TOUCH) { // se acaba de liberar: el tiempo de reposo cuenta desde ahora
+            touchAt = SystemClock.elapsedRealtime()
+            return@LaunchedEffect
+        }
+        val wait = idleDelayMs(screen.clock, SystemClock.elapsedRealtime(), touchAt, blocked, hasNotices)
+        if (wait == null) {
+            idle = false
+            return@LaunchedEffect
+        }
+        delay(wait)
+        idle = shouldShowIdle(screen.clock, SystemClock.elapsedRealtime(), touchAt, blocked, hasNotices)
+    }
+    val blurRadius = noticeBlurRadius(hasNotices, screen.notices, Build.VERSION.SDK_INT)
 
     // Lector de QR: el panel del PC muestra el código; la app lo canjea por los datos de conexión.
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result -> vm.handleScan(result.contents) }
@@ -78,6 +116,16 @@ fun App(vm: MainViewModel) {
                 .setBeepEnabled(false)
                 .setOrientationLocked(false)
         )
+    }
+
+    // Micrófono: lo pide el PC (p. ej. el Traductor); aquí se pide el permiso a la persona cuando hace falta.
+    val micActive by vm.micActive.collectAsStateWithLifecycle()
+    val micNeedsPermission by vm.micPermissionNeeded.collectAsStateWithLifecycle()
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        vm.onMicPermissionResult(granted)
+    }
+    LaunchedEffect(micNeedsPermission) {
+        if (micNeedsPermission) micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     LaunchedEffect(message) {
@@ -140,9 +188,20 @@ fun App(vm: MainViewModel) {
         )
     }
 
+    CompositionLocalProvider(
+        LocalWidgetAction provides { widget, action, payload -> vm.client.widgetAction(widget, action, payload) },
+    ) {
+    Box(
+        Modifier.fillMaxSize().onAnyTouch {
+            touchAt = SystemClock.elapsedRealtime()
+            idle = false
+        }
+    ) {
     Column(
         Modifier
             .fillMaxSize()
+            // El aviso se ve sobre el contenido difuminado (Android 12+; antes, solo un velo más oscuro).
+            .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -152,6 +211,7 @@ fun App(vm: MainViewModel) {
         StatusBar(
             conn,
             error,
+            micActive = micActive,
             updateAvailable = update is UpdateState.Available || update is UpdateState.Downloading ||
                 update is UpdateState.NeedsPermission,
             onUpdate = { showUpdate = true },
@@ -160,20 +220,13 @@ fun App(vm: MainViewModel) {
 
         val current = layout
         if (current != null) {
-            // Launcher: avisos arriba (con límite de altura) y las páginas de la rejilla debajo.
-            if (notices.isNotEmpty()) {
-                Column(
-                    Modifier.heightIn(max = if (landscape) 150.dp else 260.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    notices.forEach { NoticeCard(it, vm) }
-                }
-            }
+            // Launcher: las páginas de la rejilla (los avisos salen encima, a pantalla completa).
             LauncherPager(
                 layout = current,
                 grid = current.gridFor(landscape),
                 widgets = widgets,
                 uis = uis,
+                icons = vm.icons,
                 modifier = Modifier.weight(1f),
                 onShortcut = { sc ->
                     if (sc.isPc) {
@@ -189,39 +242,33 @@ fun App(vm: MainViewModel) {
                 },
             )
         } else {
-            // Servidor sin launcher: lista vertical de avisos y widgets.
+            // Servidor sin launcher: lista vertical de widgets.
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(notices, key = { it.id }) { notice -> NoticeCard(notice, vm) }
                 items(widgets, key = { it.id }) { widget ->
-                    uis[widget.id]?.let { UiNode(it) }
+                    uis[widget.id]?.let { WidgetContent(widget.id, it) }
                 }
             }
         }
     }
-}
 
-@Composable
-private fun NoticeCard(notice: Notice, vm: MainViewModel) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = levelColor(notice.level).copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.surface),
-        ),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(notice.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = levelColor(notice.level))
-            if (notice.body.isNotBlank()) Text(notice.body)
-            if (notice.actions.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    notice.actions.forEach { action ->
-                        Button(onClick = { vm.client.answer(notice, action) }) { Text(action.label) }
-                    }
-                }
-            } else {
-                TextButton(onClick = { vm.client.dismiss(notice) }) { Text("Cerrar") }
-            }
-        }
+    // Capas sobre el launcher, de abajo arriba: reloj de reposo, aviso grande y resplandor del borde.
+    if (idle && !hasNotices) {
+        IdleClock(screen, onWake = {
+            touchAt = SystemClock.elapsedRealtime()
+            idle = false
+        })
+    }
+    NoticeOverlay(
+        notices = notices,
+        config = screen.notices,
+        blurApplied = blurRadius > 0.dp,
+        onAnswer = vm.client::answer,
+        onDismiss = vm.client::dismiss,
+    )
+    notices.firstOrNull()?.let { newest ->
+        if (screen.notices.glow) PulsingGlow(levelColor(newest.level))
+    }
+    }
     }
 }
 
@@ -229,6 +276,7 @@ private fun NoticeCard(notice: Notice, vm: MainViewModel) {
 private fun StatusBar(
     conn: Conn,
     error: String?,
+    micActive: Boolean,
     updateAvailable: Boolean,
     onUpdate: () -> Unit,
     onSettings: () -> Unit,
@@ -254,12 +302,24 @@ private fun StatusBar(
                 Text(error, fontSize = 12.sp, color = MutedColor)
             }
         }
-        if (updateAvailable) {
-            TextButton(onClick = onUpdate) {
-                Text("Actualizar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        // Indicador siempre visible mientras el micrófono del móvil está en uso.
+        if (micActive) {
+            Row(
+                Modifier.padding(end = 4.dp).clip(RoundedCornerShape(10.dp))
+                    .background(levelColor("error").copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LucideIcon("mic", tint = levelColor("error"), size = 14.dp)
+                Text("Micrófono activo", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 5.dp))
             }
         }
-        TextButton(onClick = onSettings) { Text("Ajustes") }
+        if (updateAvailable) {
+            TextButton(onClick = onUpdate) {
+                LucideIcon("download", tint = MaterialTheme.colorScheme.primary, size = 16.dp)
+                Text("Actualizar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 5.dp))
+            }
+        }
+        IconTap("settings", "Ajustes", onSettings)
     }
 }
 
@@ -289,7 +349,7 @@ private fun SettingsDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Text("Escanear QR del PC") }
+                Button(onClick = onScan, modifier = Modifier.fillMaxWidth()) { IconLabel("qr-code", "Escanear QR del PC") }
                 Text(
                     "Abre el panel del PC (Vincular el móvil) y apunta al QR. O escribe los datos a mano:",
                     fontSize = 12.sp,
@@ -305,6 +365,7 @@ private fun SettingsDialog(
                             selected = mode == themeMode,
                             onClick = { onTheme(mode) },
                             label = { Text(mode.label) },
+                            leadingIcon = { LucideIcon(mode.icon, size = 16.dp) },
                         )
                     }
                 }
@@ -320,9 +381,9 @@ private fun SettingsDialog(
                 Text("Instalada: $installedName" + if (status.isNotEmpty()) " · $status" else "", fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = onCheckUpdate, enabled = update != UpdateState.Checking) {
-                        Text("Buscar actualizaciones")
+                        IconLabel("refresh-cw", "Buscar actualizaciones", size = 14.sp)
                     }
-                    if (update is UpdateState.Available) TextButton(onClick = onShowUpdate) { Text("Instalar…") }
+                    if (update is UpdateState.Available) TextButton(onClick = onShowUpdate) { IconLabel("download", "Instalar…", size = 14.sp) }
                 }
             }
         },

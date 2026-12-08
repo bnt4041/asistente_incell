@@ -51,6 +51,7 @@ fun LauncherPager(
     grid: GridSpec,
     widgets: List<WidgetInfo>,
     uis: Map<String, JSONObject>,
+    icons: IconLoader,
     onShortcut: (ShortcutSpec) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -59,7 +60,7 @@ fun LauncherPager(
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth()) { index ->
-            PageGrid(layout, grid, grid.pages[index], widgets, uis, onShortcut)
+            PageGrid(layout, grid, grid.pages[index], widgets, uis, icons, onShortcut)
         }
         Row(
             Modifier.fillMaxWidth(),
@@ -91,6 +92,7 @@ private fun PageGrid(
     page: PageSpec,
     widgets: List<WidgetInfo>,
     uis: Map<String, JSONObject>,
+    icons: IconLoader,
     onShortcut: (ShortcutSpec) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -102,7 +104,7 @@ private fun PageGrid(
                 .size(cellW * tile.w - TileGap, cellH * tile.h - TileGap)
             when (tile.type) {
                 "widget" -> WidgetTile(tile, widgets, uis, tileModifier)
-                else -> layout.shortcuts[tile.ref]?.let { ShortcutTile(it, tile, onShortcut, tileModifier) }
+                else -> layout.shortcuts[tile.ref]?.let { ShortcutTile(it, tile, icons, onShortcut, tileModifier) }
             }
         }
     }
@@ -117,7 +119,7 @@ private fun WidgetTile(tile: TileSpec, widgets: List<WidgetInfo>, uis: Map<Strin
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(CardColor)) {
         Box(Modifier.fillMaxSize().fitToBounds()) {
             when {
-                ui != null && active -> UiNode(ui)
+                ui != null && active -> WidgetContent(tile.ref, ui)
                 else -> Text(
                     if (active) "Sin datos todavía" else "Widget desactivado",
                     color = MutedColor,
@@ -130,7 +132,13 @@ private fun WidgetTile(tile: TileSpec, widgets: List<WidgetInfo>, uis: Map<Strin
 }
 
 @Composable
-private fun ShortcutTile(sc: ShortcutSpec, tile: TileSpec, onClick: (ShortcutSpec) -> Unit, modifier: Modifier) {
+private fun ShortcutTile(
+    sc: ShortcutSpec,
+    tile: TileSpec,
+    icons: IconLoader,
+    onClick: (ShortcutSpec) -> Unit,
+    modifier: Modifier,
+) {
     val tint = if (sc.color.isBlank()) MaterialTheme.colorScheme.primary else parseTint(sc.color)
     val shape = RoundedCornerShape(14.dp)
     // El icono crece con el tamaño de la casilla.
@@ -144,7 +152,7 @@ private fun ShortcutTile(sc: ShortcutSpec, tile: TileSpec, onClick: (ShortcutSpe
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(sc.icon.ifBlank { "◻" }, fontSize = iconSize)
+        ShortcutGlyph(sc, icons, iconSize)
         Text(
             sc.label,
             fontSize = 11.sp,

@@ -1,0 +1,14 @@
+{
+  "id": "cronometro",
+  "name": "Cronómetro",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "⏱",
+  "size": "s",
+  "author": "Asistente",
+  "description": "Cronómetro con vueltas. Ejemplo mínimo de APP: botones, una tarea de fondo, estado guardado y un icono bajo el reloj del móvil en reposo.",
+  "permissions": ["notify", "idle"],
+  "settings": [
+    {"key": "aviso_minutos", "label": "Avisar al móvil cada N minutos (0 = nunca)", "type": "number", "default": 0}
+  ]
+}

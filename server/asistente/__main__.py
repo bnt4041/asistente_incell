@@ -74,6 +74,13 @@ def main() -> None:
         sys.argv.remove("--claude-hook")
         raise SystemExit(hook_main())
 
+    # ... y de línea de estado de Claude Code (límites del plan): `Asistente.exe --claude-statusline --out <ruta>`.
+    if "--claude-statusline" in sys.argv:
+        from .claude_statusline import main as statusline_main
+
+        sys.argv.remove("--claude-statusline")
+        raise SystemExit(statusline_main())
+
     _setup_stdio()
 
     parser = argparse.ArgumentParser(prog="asistente", description="Servidor del asistente IA")

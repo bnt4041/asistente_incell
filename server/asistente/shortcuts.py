@@ -25,6 +25,7 @@ from typing import Any
 
 from . import keys
 from .apps import CREATE_NO_WINDOW, find_app
+from .icons import logo_version
 
 MAX_SHORTCUTS = 200
 URL_SCHEMES = {"pc": ("http", "https", "mailto", "ms-settings"), "phone": ("http", "https", "mailto", "tel", "geo")}
@@ -99,6 +100,8 @@ def command_argv(value: str) -> list[str]:
 def public_view(sc: dict[str, str]) -> dict[str, str]:
     """Lo que ve la app: nada de rutas, comandos ni teclas del PC."""
     view = {k: sc.get(k, "") for k in ("id", "label", "icon", "color", "target", "kind")}
+    # Huella del icono original (vacía si no lo hay): la app lo pide a `/api/shortcut-icon/<id>`.
+    view["logo"] = logo_version(sc)
     if sc["target"] == "phone":
         view["value"] = sc["value"]
     return view

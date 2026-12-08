@@ -1,8 +1,10 @@
 // Panel de control del asistente. Sin dependencias ni compilación.
-import { $, h, api } from "./common.js";
-import { startPhone } from "./phone.js";
+import { $, h, api, icon } from "./common.js";
+import { startPhone, playChime } from "./phone.js";
 import { initShortcuts } from "./shortcuts.js";
 import { initLauncher } from "./launcher.js";
+import { initApps } from "./apps.js";
+import { initLlm } from "./llm.js";
 
 // --- Pestañas --------------------------------------------------------------------------------
 
@@ -10,10 +12,15 @@ const views = {
   panel: { el: $("#view-panel") },
   shortcuts: { el: $("#view-shortcuts"), init: () => initShortcuts($("#view-shortcuts")) },
   layout: { el: $("#view-layout"), init: () => initLauncher($("#view-layout")) },
+  apps: { el: $("#view-apps"), init: () => initApps($("#view-apps")) },
+  ia: { el: $("#view-ia"), init: () => initLlm($("#view-ia")) },
 };
 
 async function showView(name) {
-  for (const [key, view] of Object.entries(views)) view.el.hidden = key !== name;
+  for (const [key, view] of Object.entries(views)) {
+    view.el.hidden = key !== name;
+    if (key !== name) view.api?.hide?.();
+  }
   document.querySelectorAll("#tabs .tab").forEach((tab) => tab.classList.toggle("on", tab.dataset.view === name));
   const view = views[name];
   if (view.init) view.api ??= view.init();
@@ -22,12 +29,19 @@ async function showView(name) {
 
 document.querySelectorAll("#tabs .tab").forEach((tab) => tab.addEventListener("click", () => showView(tab.dataset.view)));
 
+// Icono de cada pestaña (Lucide).
+const TAB_ICONS = { panel: "house", shortcuts: "zap", layout: "layout-grid", apps: "puzzle", ia: "sparkles" };
+document.querySelectorAll("#tabs .tab").forEach((tab) => {
+  const svg = icon(TAB_ICONS[tab.dataset.view]);
+  if (svg) tab.prepend(svg);
+});
+
 // --- Tema (automático → claro → oscuro) y giro del móvil simulado ------------------------------
 
-const THEME = { auto: ["◐", "automático"], light: ["☀", "claro"], dark: ["☾", "oscuro"] };
+const THEME = { auto: ["sun-moon", "automático"], light: ["sun", "claro"], dark: ["moon", "oscuro"] };
 function paintThemeButton() {
-  const [icon, name] = THEME[window.asistenteTheme.get()];
-  $("#theme-toggle").textContent = icon;
+  const [symbol, name] = THEME[window.asistenteTheme.get()];
+  $("#theme-toggle").replaceChildren(icon(symbol, { size: "1.2em" }));
   $("#theme-toggle").title = `Tema ${name} (clic para cambiar)`;
 }
 $("#theme-toggle").addEventListener("click", () => {
@@ -85,6 +99,7 @@ function renderStatus(s) {
     $("#devices-empty").hidden = s.clients.length > 0;
   });
 
+  renderIfChanged("claude", s.claude, renderClaude);
   renderIfChanged("hooks", s.hooks, (hooks) => {
     $("#hook-events").replaceChildren(
       ...Object.entries(hooks.events).map(([event, state]) => {
@@ -125,6 +140,20 @@ function renderStatus(s) {
   });
 
   $("#speak").checked = s.speak;
+  const { clock, notices } = s.screen;
+  $("#glow").checked = notices.glow;
+  if (document.activeElement !== $("#chime")) $("#chime").value = notices.chime ?? "bell";
+  $("#blur").checked = notices.blur;
+  $("#idle-clock").checked = clock.enabled;
+  $("#clock-24h").checked = clock.hour24;
+  $("#clock-seconds").checked = clock.seconds;
+  $("#idle-seconds").disabled = !clock.enabled;
+  // Si el valor guardado no está entre las opciones, se añade para no mostrar otro distinto.
+  const idleSelect = $("#idle-seconds");
+  if (![...idleSelect.options].some((o) => Number(o.value) === clock.idle_seconds)) {
+    idleSelect.append(h("option", { value: String(clock.idle_seconds), text: `${clock.idle_seconds} segundos sin tocarlo` }));
+  }
+  if (document.activeElement !== idleSelect) idleSelect.value = String(clock.idle_seconds);
 
   renderIfChanged("recent", s.recent, (recent) => {
     $("#recent").replaceChildren(
@@ -138,6 +167,35 @@ function renderStatus(s) {
     );
     $("#recent-empty").hidden = recent.length > 0;
   });
+}
+
+// --- Uso y límites de Claude ---------------------------------------------------------------------
+
+const fmtTokens = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} M` : n >= 1e3 ? `${Math.round(n / 1e3)} k` : String(n));
+
+function fmtRemaining(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  const d = Math.floor(s / 86400), hh = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return d ? `${d} d ${hh} h` : hh ? `${hh} h ${String(m).padStart(2, "0")} min` : `${Math.max(m, 1)} min`;
+}
+
+function renderClaude(claude) {
+  const now = Date.now() / 1000;
+  const rows = [];
+  for (const [key, label] of [["five_hour", "Ventana de 5 h"], ["seven_day", "Semana"]]) {
+    const limit = claude.limits?.[key];
+    const used = claude.usage?.[key];
+    if (limit) rows.push([label, `${Math.round(limit.used)} % del límite · reinicia en ${fmtRemaining(limit.resets_at - now)}`]);
+    if (used && (used.messages || used.tokens)) rows.push([`${label} (tokens)`, `${fmtTokens(used.tokens)} · ${used.messages} respuestas`]);
+  }
+  $("#claude-usage").replaceChildren(...rows.map(([what, value]) => h("li", {}, h("span", { class: "what" }, what, h("small", { text: value })))));
+  $("#claude-usage-empty").hidden = rows.length > 0;
+  const state = claude.statusline?.state;
+  $("#statusline-note").textContent = claude.statusline?.error
+    || { ok: "Límites del plan activados: se actualizan con cada respuesta de Claude Code (hace falta una sesión nueva).", other: "Ya tienes una línea de estado propia en Claude Code: no la sustituyo (los límites del plan no estarán disponibles).", outdated: "Activada con otra ruta: vuelve a activarla.", missing: "" }[state] || "";
+  $("#statusline-install").textContent = state === "outdated" ? "Reactivar límites del plan" : "Activar límites del plan";
+  $("#statusline-install").disabled = state === "ok" || state === "other" || Boolean(claude.statusline?.error);
+  $("#statusline-uninstall").disabled = state !== "ok" && state !== "outdated";
 }
 
 async function refresh() {
@@ -156,9 +214,19 @@ async function action(fn) {
 
 // --- Controles ---------------------------------------------------------------------------
 
+$("#statusline-install").addEventListener("click", () => action(() => api("/claude/statusline", { action: "install" })));
+$("#statusline-uninstall").addEventListener("click", () => action(() => api("/claude/statusline", { action: "uninstall" })));
 $("#hook-install").addEventListener("click", () => action(() => api("/hooks", { action: "install" })));
 $("#hook-uninstall").addEventListener("click", () => action(() => api("/hooks", { action: "uninstall" })));
 $("#speak").addEventListener("change", (event) => action(() => api("/settings", { speak: event.target.checked })));
+for (const [id, key] of [["#glow", "glow"], ["#blur", "blur"], ["#idle-clock", "idle_clock"], ["#clock-24h", "clock_24h"], ["#clock-seconds", "clock_seconds"]]) {
+  $(id).addEventListener("change", (event) => action(() => api("/settings", { [key]: event.target.checked })));
+}
+$("#chime").addEventListener("change", (event) => {
+  playChime(event.target.value); // se oye al elegirlo (en este PC; el móvil suena al llegar un aviso)
+  action(() => api("/settings", { chime: event.target.value }));
+});
+$("#idle-seconds").addEventListener("change", (event) => action(() => api("/settings", { idle_seconds: Number(event.target.value) })));
 document.querySelectorAll("[data-test]").forEach((button) =>
   button.addEventListener("click", () => action(() => api("/test", { kind: button.dataset.test }))),
 );
@@ -210,31 +278,20 @@ $("#token-show").addEventListener("click", () => {
 $("#token-copy").addEventListener("click", async () => {
   if (!pairing) return;
   await navigator.clipboard.writeText(pairing.token);
-  $("#token-copy").textContent = "Copiado ✓";
+  $("#token-copy").textContent = "Copiado";
   setTimeout(() => ($("#token-copy").textContent = "Copiar token"), 1500);
 });
 
-// --- Clave de la IA ---------------------------------------------------------------------------
+// --- IA: resumen (la configuración está en la pestaña IA) ---------------------------------------
 
 function paintAi(status) {
-  const where = { store: "guardada en el almacén de credenciales", env: "tomada de la variable ANTHROPIC_API_KEY" }[status.source];
+  const where = { store: "con la clave guardada", env: "con la clave de una variable de entorno", local: "en este PC" }[status.source];
   $("#ai-status").textContent = status.configured
-    ? `Clave ${where ?? "configurada"} · modelo ${status.model}.`
-    : "Sin clave: el botón de IA no funcionará (el orden automático sin IA sí).";
-  $("#ai-clear").hidden = status.source !== "store";
+    ? `Modelo activo: ${status.label} ${where ?? ""}`.trim() + "."
+    : `Sin configurar (${status.label}): añade una clave o descarga un modelo local en «Modelos y claves».`;
 }
 
-async function aiCall(path, body, method) {
-  try {
-    paintAi(await api(path, body, method));
-    $("#ai-key").value = "";
-  } catch (error) {
-    $("#ai-status").textContent = error.message;
-  }
-}
-
-$("#ai-save").addEventListener("click", () => $("#ai-key").value.trim() && aiCall("/ai", { api_key: $("#ai-key").value }, "PUT"));
-$("#ai-clear").addEventListener("click", () => aiCall("/ai", undefined, "DELETE"));
+$("#ai-open").addEventListener("click", () => showView("ia"));
 api("/ai").then(paintAi, () => {});
 
 // --- Móvil simulado -------------------------------------------------------------------------

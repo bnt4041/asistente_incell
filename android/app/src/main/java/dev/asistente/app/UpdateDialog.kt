@@ -10,6 +10,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** Diálogo del proceso de actualización: ofrecer, descargar, pedir permiso o contar el fallo. */
 @Composable
@@ -33,7 +34,7 @@ fun UpdateDialog(
                         "La app se cerrará al instalarse: vuelve a abrirla después."
                 )
             },
-            confirmButton = { TextButton(onClick = onInstall) { Text("Instalar") } },
+            confirmButton = { TextButton(onClick = onInstall) { IconLabel("download", "Instalar", size = 14.sp) } },
             dismissButton = { TextButton(onClick = onClose) { Text("Ahora no") } },
         )
 
@@ -70,7 +71,7 @@ fun UpdateDialog(
             onDismissRequest = onClose,
             title = { Text("No se pudo actualizar") },
             text = { Text(state.message) },
-            confirmButton = { TextButton(onClick = onCheckAgain) { Text("Reintentar") } },
+            confirmButton = { TextButton(onClick = onCheckAgain) { IconLabel("rotate-ccw", "Reintentar", size = 14.sp) } },
             dismissButton = { TextButton(onClick = onClose) { Text("Cerrar") } },
         )
 

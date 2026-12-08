@@ -1,5 +1,5 @@
 // Pestaña «Launcher»: diseñador de páginas y rejilla (arrastrar, mover, redimensionar).
-import { h, api } from "./common.js";
+import { h, api, iconEl, icon, glyph, label } from "./common.js";
 
 const MAX_PAGES = 8;
 const COLUMNS = [2, 8];
@@ -244,8 +244,8 @@ export function initLauncher(root) {
     const off = S.busy ? { disabled: "" } : {};
     toolbar.replaceChildren(
       h("span", { class: "seg", role: "group", "aria-label": "Orientación" },
-        h("button", { type: "button", class: S.mode === "portrait" ? "on" : "", text: "▯ Vertical", onclick: () => setMode("portrait") }),
-        h("button", { type: "button", class: S.mode === "landscape" ? "on" : "", text: "▭ Horizontal", onclick: () => setMode("landscape") }),
+        h("button", { type: "button", class: S.mode === "portrait" ? "on" : "", onclick: () => setMode("portrait") }, label("rectangle-vertical", "Vertical")),
+        h("button", { type: "button", class: S.mode === "landscape" ? "on" : "", onclick: () => setMode("landscape") }, label("rectangle-horizontal", "Horizontal")),
       ),
       ...(editable() ? [stepper("Columnas", "columns"), stepper("Filas", "rows")] : []),
       h("span", { class: "grow" }),
@@ -257,15 +257,15 @@ export function initLauncher(root) {
     aiBar.hidden = !editable();
     aiBar.replaceChildren(
       h("button", {
-        type: "button", class: "ai", text: S.busy ? "✨ Pensando…" : "✨ Autoacoplar con IA", ...off,
+        type: "button", class: "ai", ...off,
         title: S.ai.configured
           ? "La IA reorganiza los widgets y atajos de este diseño (envía solo sus nombres). Es una propuesta: no se guarda hasta que lo hagas."
-          : "Necesita tu clave de la API de Anthropic (pestaña Panel → IA para ordenar el launcher)",
+          : "Necesita un modelo de IA configurado (pestaña IA)",
         onclick: () => arrange("ai"),
-      }),
+      }, label("sparkles", S.busy ? "Pensando…" : "Autoacoplar con IA")),
       hintInput,
       h("button", { type: "button", class: "ghost", text: "Ordenar sin IA", ...off, title: "Coloca los widgets grandes y los atajos en huecos, sin IA", onclick: () => arrange("pack") }),
-      ...(S.undo ? [h("button", { type: "button", class: "ghost", text: "↶ Deshacer", ...off, onclick: undo })] : []),
+      ...(S.undo ? [h("button", { type: "button", class: "ghost", ...off, onclick: undo }, label("undo-2", "Deshacer"))] : []),
     );
   }
 
@@ -282,15 +282,15 @@ export function initLauncher(root) {
   const widgetOf = (ref) => S.widgets.find((w) => w.id === ref);
 
   function tileLabel(t) {
-    if (t.type === "widget") return { icon: "▦", text: widgetOf(t.ref)?.title ?? t.ref, missing: !widgetOf(t.ref) };
+    if (t.type === "widget") return { icon: "layout-grid", text: widgetOf(t.ref)?.title ?? t.ref, missing: !widgetOf(t.ref) };
     const s = shortcutOf(t.ref);
-    return s ? { icon: s.icon || "◻", text: s.label, missing: false } : { icon: "⚠", text: "Atajo eliminado", missing: true };
+    return s ? { icon: s.icon || "app-window", sc: s, text: s.label, missing: false } : { icon: "triangle-alert", text: "Atajo eliminado", missing: true };
   }
 
   function renderPalette() {
-    const item = (type, ref, icon, text, tag) => {
+    const item = (type, ref, symbol, text, tag, sc) => {
       const el = h("button", { type: "button", class: "pal-item", draggable: "true", title: "Clic para añadir, o arrástralo a la rejilla" },
-        h("span", { class: "sc-icon", text: icon }), h("span", { class: "what", text }), tag ? h("small", { text: tag }) : null);
+        sc ? iconEl(sc, "sc-icon") : h("span", { class: "sc-icon" }, glyph(symbol)), h("span", { class: "what", text }), tag ? h("small", { text: tag }) : null);
       el.addEventListener("click", () => addTile(type, ref));
       el.addEventListener("dragstart", (event) => {
         event.dataTransfer.setData("text/plain", JSON.stringify({ type, ref }));
@@ -301,11 +301,11 @@ export function initLauncher(root) {
     const shortcuts = S.shortcuts.filter((s) => s.label.toLowerCase().includes(S.filter));
     palette.replaceChildren(
       h("h3", { text: "Widgets" }),
-      ...S.widgets.map((w) => item("widget", w.id, "▦", w.title, "widget")),
+      ...S.widgets.map((w) => item("widget", w.id, "layout-grid", w.title, "widget")),
       h("h3", { text: "Atajos" }),
       search,
       ...(shortcuts.length
-        ? shortcuts.map((s) => item("shortcut", s.id, s.icon || "◻", s.label, s.target === "pc" ? "PC" : "móvil"))
+        ? shortcuts.map((s) => item("shortcut", s.id, s.icon || "app-window", s.label, s.target === "pc" ? "PC" : "móvil", s))
         : [h("p", { class: "muted small", text: S.shortcuts.length ? "Sin resultados." : "Crea o añade atajos en la pestaña «Atajos»." })]),
     );
   }
@@ -323,8 +323,8 @@ export function initLauncher(root) {
       h("h3", { text: "Página" }),
       title,
       h("div", { class: "row wrap" },
-        h("button", { type: "button", class: "ghost", text: "◀", "aria-label": "Mover a la izquierda", onclick: () => movePage(-1) }),
-        h("button", { type: "button", class: "ghost", text: "▶", "aria-label": "Mover a la derecha", onclick: () => movePage(1) }),
+        h("button", { type: "button", class: "ghost", "aria-label": "Mover a la izquierda", onclick: () => movePage(-1) }, icon("chevron-left")),
+        h("button", { type: "button", class: "ghost", "aria-label": "Mover a la derecha", onclick: () => movePage(1) }, icon("chevron-right")),
         h("button", { type: "button", class: "ghost danger", text: "Eliminar página", onclick: deletePage }),
       ),
     );
@@ -338,7 +338,7 @@ export function initLauncher(root) {
           h("button", { type: "button", class: "ghost", text: "+", onclick: () => resize(t, key, 1, max) }));
       tileBox = h("div", { class: "card flat" },
         h("h3", { text: "Casilla seleccionada" }),
-        h("p", { text: `${label.icon} ${label.text}` }),
+        h("p", { class: "with-icon" }, glyph(label.icon), h("span", { text: label.text })),
         h("div", { class: "row wrap" }, dim("Ancho", "w", G().columns), dim("Alto", "h", G().rows)),
         h("div", { class: "row" }, h("button", { type: "button", class: "ghost danger", text: "Quitar", onclick: () => removeTile(t.id) })),
       );
@@ -444,7 +444,7 @@ export function initLauncher(root) {
     const tiles = (view.pages[Math.min(S.page, view.pages.length - 1)]?.tiles ?? []).map((t) => {
       const label = tileLabel(t);
       const el = h("div", { class: `dtile ${t.type}${t.id === S.selected && live ? " sel" : ""}${label.missing ? " missing" : ""}${live ? "" : " ro"}`, ...(live ? { tabindex: "0" } : {}), "data-id": t.id, title: label.text },
-        h("span", { class: "ticon", text: label.icon }),
+        label.sc ? iconEl(label.sc, "ticon") : h("span", { class: "ticon" }, glyph(label.icon)),
         h("span", { class: "tlabel", text: label.text }),
         live ? h("span", { class: "dhandle", title: "Arrastra para cambiar el tamaño" }) : null,
       );

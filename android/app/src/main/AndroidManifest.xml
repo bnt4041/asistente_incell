@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Para instalar las actualizaciones que descarga la propia app desde el PC. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Micrófono del móvil: solo cuando una app del PC (p. ej. el Traductor) lo pide; se avisa en pantalla. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- La cámara solo se usa para «Escanear QR»; no es imprescindible. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 

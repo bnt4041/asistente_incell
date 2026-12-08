@@ -238,7 +238,8 @@ def test_invalid_keys_are_rejected(cfg, settings_file):
 def test_key_from_environment_is_used_when_nothing_is_stored():
     env = {"ANTHROPIC_API_KEY": "sk-ant-" + "e" * 30}
     ai = AIService(MemoryStore(), environ=env)
-    assert ai.status() == {"configured": True, "source": "env", "model": ai.model}
+    status = ai.status()
+    assert (status["configured"], status["source"], status["model"], status["active"]) == (True, "env", ai.model, None)
     ai.set_key("sk-ant-" + "s" * 30)
     assert ai.status()["source"] == "store"
 

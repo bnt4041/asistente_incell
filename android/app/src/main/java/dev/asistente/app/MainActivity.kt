@@ -37,11 +37,17 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            MaterialTheme(colorScheme = colorSchemeFor(dark)) {
+            MaterialTheme(colorScheme = colorSchemeFor(dark), typography = AppTypography) {
                 // La superficie fija el color del texto por defecto (sin ella saldría negro sobre negro).
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { App(vm) }
             }
         }
+    }
+
+    // Con la app fuera de vista el micrófono se cierra (y se avisa al PC).
+    override fun onStop() {
+        super.onStop()
+        vm.onAppStopped()
     }
 
     // La actividad es singleTask: un enlace nuevo con la app abierta llega aquí.

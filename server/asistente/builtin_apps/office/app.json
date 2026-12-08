@@ -1,0 +1,55 @@
+{
+  "id": "office",
+  "name": "Office y Teams",
+  "version": "1.1.0",
+  "api": 1,
+  "icon": "briefcase",
+  "size": "l",
+  "author": "Asistente",
+  "description": "Tu Outlook de escritorio y tus reuniones de Teams en el móvil: correos sin leer, agenda con aviso antes de cada reunión, botón para unirte, avisos de mensajes y llamadas de Teams y control de la reunión (micro, cámara, mano, colgar). Todo local: Outlook clásico abierto y, en Teams, su API si tu organización la permite o, si no, los avisos de Windows y los atajos de teclado. Sin cuentas en la nube.",
+  "permissions": [
+    "office",
+    "teams",
+    "teams.chat",
+    "notify",
+    "idle"
+  ],
+  "settings": [
+    {
+      "key": "avisar_reuniones",
+      "label": "Avisar antes de cada reunión",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "minutos_antes",
+      "label": "Minutos de antelación del aviso",
+      "type": "number",
+      "default": 5
+    },
+    {
+      "key": "avisar_correo",
+      "label": "Avisar de correos nuevos",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "avisar_teams",
+      "label": "Avisar de mensajes y llamadas de Teams (los avisos que muestra Windows)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "leer_en_voz",
+      "label": "Leer los avisos en voz alta",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "usar_teams",
+      "label": "Conectar con Teams (control de reuniones)",
+      "type": "bool",
+      "default": true
+    }
+  ]
+}

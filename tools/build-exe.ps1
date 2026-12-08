@@ -7,7 +7,7 @@
 
   Incluye dentro del paquete el APK de la app móvil (android\app\build\outputs\apk\debug),
   que el panel ofrece para descargar y vincular.
-  Requisitos: server\.venv con  pip install -e ".[tray,build]"
+  Requisitos: server\.venv con  pip install -e ".[tray,voice,build]"
 #>
 param(
     [switch]$BuildApk,
@@ -34,6 +34,15 @@ $apkDst = Join-Path $server 'asistente\apk\asistente.apk'
 if (Test-Path $apkSrc) {
     Copy-Item $apkSrc $apkDst -Force
     Write-Host ">> APK incluido: $([math]::Round((Get-Item $apkDst).Length / 1MB, 1)) MB"
+    # Firma: con el certificado propio de android\signing (si falta, Android firma con la clave de depuración).
+    $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
+    $apksigner = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'apksigner.bat' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($apksigner) {
+        $dn = (& $apksigner verify --print-certs $apkDst 2>$null | Where-Object { $_ -like '*certificate DN*' } | Select-Object -First 1)
+        if ($dn) { Write-Host ">> Firma: $($dn -replace '^.*certificate DN:\s*', '')" }
+        if ($dn -and $dn -notmatch 'Asistente IA') { Write-Warning 'El APK NO está firmado con el certificado propio (falta android\signing\keystore.properties).' }
+    }
     # Ficha de versión junto al APK: la app instalada la consulta para actualizarse sola.
     $metaSrc = Join-Path $root 'android\app\build\outputs\apk\debug\output-metadata.json'
     $metaDst = Join-Path $server 'asistente\apk\asistente.json'
@@ -64,13 +73,23 @@ try {
 
     # --- 3. PyInstaller ------------------------------------------------------
     $mode = if ($OneFile) { '--onefile' } else { '--onedir' }
+    # Las APPs se cargan desde ficheros, así que PyInstaller no ve lo que importan: se añaden a mano los
+    # módulos que el analizador de APPs considera seguros (los que puede usar cualquier APP instalada).
+    $safe = & $py -c "from asistente.appsys.lint import SAFE_MODULES; print(' '.join(sorted(m for m in SAFE_MODULES if not m.startswith('asistente'))))"
+    if ($LASTEXITCODE) { throw 'No se pudo leer la lista de módulos de las APPs' }
+    $hidden = @()
+    foreach ($m in ($safe -split '\s+' | Where-Object { $_ })) { $hidden += @('--hidden-import', $m) }
     # PyInstaller escribe su progreso por stderr: en Windows PowerShell 5.1 eso abortaría el script.
     $ErrorActionPreference = 'Continue'
     & $py -m PyInstaller --noconfirm --clean --windowed $mode `
         --name Asistente --icon $ico `
         --add-data "$server\asistente\static;asistente\static" `
         --add-data "$server\asistente\apk;asistente\apk" `
+        --add-data "$server\asistente\builtin_apps;asistente\builtin_apps" `
         --collect-submodules uvicorn --hidden-import pystray._win32 `
+        --collect-all faster_whisper --collect-all ctranslate2 --collect-all onnxruntime --collect-all av `
+        --collect-all soundcard --hidden-import numpy --hidden-import cffi `
+        @hidden `
         --distpath $dist `
         --workpath (Join-Path $server 'build\pyi') `
         --specpath (Join-Path $server 'build') `

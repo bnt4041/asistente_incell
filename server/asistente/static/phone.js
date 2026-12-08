@@ -1,16 +1,45 @@
 // Móvil simulado: un cliente más del protocolo v1 (mismo que la app Android).
-import { h, api } from "./common.js";
+import { h, api, iconEl, icon, glyph, label } from "./common.js";
 
-export function renderNode(node) {
+/**
+ * Dibuja un nodo de UI del protocolo v1.
+ * @param {object} node
+ * @param {{widget?: string, onAction?: (widget: string, action: string, payload: object|undefined) => void}} ctx
+ *   `widget`: id del widget que se está pintando; `onAction`: qué hacer al pulsar un botón;
+ *   `onExpand(widget)`: abrir el widget a pantalla completa (solo en tarjetas `expandable`);
+ *   `fullscreen`: se está pintando la vista a pantalla completa (sin botón de ampliar).
+ */
+export function renderNode(node, ctx = {}) {
   const type = node.type;
+  const kids = () => (node.children || []).map((child) => renderNode(child, ctx));
   if (type === "card") {
+    const expand = node.expandable && ctx.onExpand && !ctx.fullscreen
+      ? h("button", { type: "button", class: "expand", title: "Pantalla completa", "aria-label": "Pantalla completa", onclick: () => ctx.onExpand(ctx.widget ?? "") }, icon("maximize"))
+      : null;
     return h("div", { class: "pcard" },
-      node.title ? h("div", { class: "ptitle", text: node.title }) : null,
-      (node.children || []).map(renderNode),
+      node.title || node.icon || expand
+        ? h("div", { class: "ptitle" }, node.icon ? glyph(node.icon) : null, h("span", { class: "grow", text: node.title ?? "" }), expand)
+        : null,
+      kids(),
     );
   }
   if (type === "text") {
-    return h("div", { class: node.style === "muted" ? "muted" : "", text: node.value ?? "" });
+    const style = node.style === "muted" || node.style === "strong" || node.style === "big" ? node.style : "";
+    return h("div", { class: style === "muted" ? "muted" : style ? `ptext ${style}` : "", text: node.value ?? "" });
+  }
+  if (type === "row") {
+    return h("div", { class: "prow" }, (node.children || []).map((child) => h("div", { class: "pcell" }, renderNode(child, ctx))));
+  }
+  if (type === "button") {
+    if (!node.label || !node.action) return null;
+    const style = node.style === "primary" || node.style === "danger" ? node.style : "ghost";
+    const button = h("button", {
+      type: "button",
+      class: `pbtn ${style}${node.selected ? " selected" : ""}`,
+      "aria-pressed": style === "ghost" ? String(!!node.selected) : "false",
+    }, label(node.icon, node.label));
+    button.addEventListener("click", () => ctx.onAction?.(ctx.widget ?? "", node.action, node.payload));
+    return button;
   }
   if (type === "stat") {
     return h("div", { class: "pstat" },
@@ -32,12 +61,117 @@ export function renderNode(node) {
   if (type === "list") {
     return h("div", { class: "list" },
       (node.items || []).map((item) =>
-        h("div", { class: "pitem" }, item.title ?? "", item.subtitle ? h("small", { text: item.subtitle }) : null),
+        h("div", { class: "pitem" },
+          item.tag ? h("span", { class: "tag" }, glyph(item.tag)) : null,
+          h("div", { class: "txt" }, h("span", { text: item.title ?? "" }), item.subtitle ? h("small", { text: item.subtitle }) : null),
+        ),
       ),
     );
   }
   // Tipo desconocido: se muestra tenue, con sus hijos, para no romper con servidores más nuevos.
-  return h("div", { class: "muted small" }, `[${type}]`, (node.children || []).map(renderNode));
+  return h("div", { class: "muted small" }, `[${type}]`, kids());
+}
+
+const LEVEL_ICONS = { info: "info", success: "circle-check", warning: "triangle-alert", error: "circle-x", attention: "bell" };
+
+// --- timbre de los avisos (sintetizado; los mismos sonidos que la app Android) ---------------------------
+export const CHIMES = ["off", "bell", "soft", "alert"];
+
+/** Notas de cada timbre: `f` Hz, `t` inicio (s), `d` duración (s), `k` caída exponencial, `partial` parcial inarmónico. */
+export function chimePlan(kind) {
+  switch (kind) {
+    case "bell":
+      return { amp: 0.6, notes: [{ f: 880, t: 0, d: 0.6, k: 5, partial: 2.76 }, { f: 1318.5, t: 0.18, d: 0.6, k: 5, partial: 2.76 }] };
+    case "soft":
+      return { amp: 0.5, notes: [{ f: 660, t: 0, d: 0.8, k: 4 }] };
+    case "alert":
+      return { amp: 0.6, notes: [0, 0.22, 0.44].map((t) => ({ f: 1000, t, d: 0.12, k: 0, beep: true })) };
+    default:
+      return { amp: 0, notes: [] };
+  }
+}
+
+/** Pausa (ms) antes de leer el aviso en voz alta, para que no se pise con el timbre. */
+export const chimeDelay = (kind) => (kind === "alert" ? 600 : CHIMES.includes(kind) && kind !== "off" ? 900 : 0);
+
+let audioContext = null;
+
+export function playChime(kind) {
+  const plan = chimePlan(kind);
+  if (!plan.notes.length) return;
+  try {
+    audioContext ??= new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = audioContext;
+    if (ctx.state === "suspended") ctx.resume();
+    const start = ctx.currentTime + 0.02;
+    for (const note of plan.notes) {
+      for (const [mult, share] of note.partial ? [[1, 1], [note.partial, 0.3]] : [[1, 1]]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const peak = (plan.amp * share) / (note.partial ? 1.3 : 1);
+        const t0 = start + note.t;
+        const t1 = t0 + note.d;
+        osc.frequency.value = note.f * mult;
+        gain.gain.setValueAtTime(0.0001, t0);
+        if (note.beep) {
+          gain.gain.linearRampToValueAtTime(peak, t0 + 0.008);
+          gain.gain.setValueAtTime(peak, t1 - 0.008);
+          gain.gain.linearRampToValueAtTime(0.0001, t1);
+        } else {
+          gain.gain.linearRampToValueAtTime(peak, t0 + 0.005);
+          gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * Math.exp(-note.k)), t1);
+        }
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t1 + 0.05);
+      }
+    }
+  } catch { /* sin audio en este navegador */ }
+}
+
+/** Ajustes de pantalla por omisión (los mismos que el servidor): se usan hasta que llega `screen`. */
+function defaultScreen() {
+  return {
+    clock: { enabled: true, idle_seconds: 60, hour24: true, seconds: false },
+    notices: { glow: true, blur: true, speak: true, chime: "bell" },
+    idle: [],
+  };
+}
+
+/** Mensaje `screen` del servidor -> ajustes válidos (lo que falte o venga mal se queda por omisión). */
+export function normalizeScreen(msg) {
+  const base = defaultScreen();
+  const clock = msg?.clock ?? {};
+  const notices = msg?.notices ?? {};
+  const seconds = Number(clock.idle_seconds);
+  return {
+    clock: {
+      enabled: clock.enabled !== false,
+      idle_seconds: Number.isFinite(seconds) ? Math.min(3600, Math.max(10, seconds)) : base.clock.idle_seconds,
+      hour24: clock.hour24 !== false,
+      seconds: clock.seconds === true,
+    },
+    notices: {
+      glow: notices.glow !== false,
+      blur: notices.blur !== false,
+      speak: notices.speak !== false,
+      chime: CHIMES.includes(notices.chime) ? notices.chime : "bell",
+    },
+    idle: (Array.isArray(msg?.idle) ? msg.idle : [])
+      .filter((i) => i && typeof i === "object" && (i.icon || i.text))
+      .slice(0, 12)
+      .map((i) => ({ icon: String(i.icon ?? ""), text: String(i.text ?? ""), level: LEVEL_ICONS[i.level] ? i.level : "info" })),
+  };
+}
+
+/** Hora grande y fecha pequeña del reloj en reposo. */
+export function clockParts(date, clock) {
+  const two = (n) => String(n).padStart(2, "0");
+  const hours = clock.hour24 ? two(date.getHours()) : String(date.getHours() % 12 || 12);
+  const time = `${hours}:${two(date.getMinutes())}${clock.seconds ? `:${two(date.getSeconds())}` : ""}`;
+  const suffix = clock.hour24 ? "" : date.getHours() < 12 ? "AM" : "PM";
+  const long = date.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
+  return { time, suffix, date: long.charAt(0).toUpperCase() + long.slice(1) };
 }
 
 /**
@@ -49,12 +183,14 @@ export function startPhone(els, options = {}) {
   const state = {
     socket: null, widgets: [], uis: {}, notices: [], generation: 0, timer: null,
     layout: null, shortcuts: {}, page: 0, bodies: {}, toastTimer: null, orientation: "portrait",
+    screen: defaultScreen(), lastTouch: Date.now(),
   };
   let pairing = null;
 
-  const noticesBox = h("div", { class: "notices" });
   const pagerBox = h("div", { class: "pager-box" });
-  els.screen.replaceChildren(noticesBox, pagerBox);
+  const noticeLayer = h("div", { class: "notice-layer", hidden: "" });
+  const idleLayer = h("div", { class: "idle-layer", hidden: "", "aria-label": "Reloj" });
+  els.screen.replaceChildren(pagerBox, idleLayer, noticeLayer);
 
   const setStatus = (kind, text) => {
     els.dot.className = `dot ${kind}`;
@@ -63,20 +199,34 @@ export function startPhone(els, options = {}) {
 
   // --- avisos ----------------------------------------------------------------------------------
 
+  // Un aviso se ve sobre el launcher difuminado (si el ajuste lo permite) y el borde de la pantalla
+  // brilla en pulsos con el color de su nivel (si el ajuste lo permite). Se muestra el más reciente,
+  // con un contador de los que esperan detrás.
   function renderNotices() {
-    noticesBox.replaceChildren(
-      ...state.notices.map((n) =>
-        h("div", { class: `notice ${n.level}` },
-          h("div", { class: "ntitle", text: n.title }),
-          n.body ? h("div", { text: n.body }) : null,
-          h("div", { class: "row" },
-            n.actions.length
-              ? n.actions.map((a) => h("button", { text: a.label, onclick: () => answer(n, a.id) }))
-              : h("button", { class: "ghost", text: "Cerrar", onclick: () => removeNotice(n.id) }),
-          ),
+    const [notice, ...rest] = state.notices;
+    if (!notice) {
+      noticeLayer.hidden = true;
+      noticeLayer.replaceChildren();
+      return;
+    }
+    const { glow, blur } = state.screen.notices;
+    noticeLayer.hidden = false;
+    noticeLayer.className = `notice-layer ${blur ? "blur" : "dim"} ${notice.level}`;
+    noticeLayer.replaceChildren(
+      glow ? h("div", { class: "glow", "aria-hidden": "true" }) : null,
+      h("div", { class: `notice ${notice.level}`, role: "alertdialog", "aria-label": notice.title },
+        h("div", { class: "nicon" }, icon(LEVEL_ICONS[notice.level] ?? "info", { size: "2.2em" })),
+        h("div", { class: "ntitle", text: notice.title }),
+        notice.body ? h("div", { class: "nbody", text: notice.body }) : null,
+        h("div", { class: "row" },
+          notice.actions.length
+            ? notice.actions.map((a, i) => h("button", { class: i ? "ghost" : "", text: a.label, onclick: () => answer(notice, a.id) }))
+            : h("button", { class: "ghost", text: "Cerrar", onclick: () => removeNotice(notice.id) }),
         ),
+        rest.length ? h("div", { class: "nmore", text: `+${rest.length} más` }) : null,
       ),
     );
+    wake();
   }
 
   function removeNotice(id) {
@@ -84,9 +234,111 @@ export function startPhone(els, options = {}) {
     renderNotices();
   }
 
+  // --- reloj en reposo ---------------------------------------------------------------------------------
+  // Si el móvil está parado (nadie lo toca durante `idle_seconds`) se ve un reloj grande con la fecha
+  // pequeña y, debajo, los iconos y avisos cortos que ponen las APPs. Un toque o un aviso lo cierran.
+
+  const idleOn = () => !idleLayer.hidden;
+
+  function wake() {
+    state.lastTouch = Date.now();
+    if (idleOn()) {
+      idleLayer.hidden = true;
+      idleLayer.replaceChildren();
+    }
+  }
+
+  function renderIdle() {
+    const { clock } = state.screen;
+    const now = new Date();
+    const parts = clockParts(now, clock);
+    // Un desplazamiento mínimo que cambia cada minuto evita que el reloj queme siempre los mismos píxeles.
+    const shift = now.getMinutes() % 7;
+    idleLayer.style.setProperty("--shift-x", `${(shift - 3) * 2}px`);
+    idleLayer.style.setProperty("--shift-y", `${((shift * 3) % 7) - 3}px`);
+    idleLayer.replaceChildren(
+      h("div", { class: "idle-body" },
+        h("div", { class: "idle-time", text: parts.time }, parts.suffix ? h("small", { text: parts.suffix }) : null),
+        h("div", { class: "idle-date", text: parts.date }),
+        state.screen.idle.length
+          ? h("div", { class: "idle-items" },
+              state.screen.idle.map((item) =>
+                h("span", { class: `idle-item ${item.level}` }, item.icon ? glyph(item.icon) : null, item.text ? h("span", { text: item.text }) : null)),
+            )
+          : null,
+      ),
+    );
+  }
+
+  function tickIdle() {
+    const { clock } = state.screen;
+    const busy = state.notices.length > 0 || fs.el || document.hidden;
+    const waited = (Date.now() - state.lastTouch) / 1000;
+    if (!clock.enabled || busy || waited < clock.idle_seconds) {
+      if (idleOn()) wake();
+      return;
+    }
+    idleLayer.hidden = false;
+    renderIdle();
+  }
+
+  // Cualquier toque o tecla en el móvil simulado lo despierta; el toque que lo despierta no pulsa nada debajo.
+  for (const type of ["pointerdown", "keydown", "wheel"]) {
+    els.screen.addEventListener(type, (event) => {
+      const sleeping = idleOn();
+      wake();
+      if (sleeping && type === "pointerdown") {
+        const swallow = (e) => { e.stopPropagation(); e.preventDefault(); };
+        els.screen.addEventListener("click", swallow, { capture: true, once: true });
+        setTimeout(() => els.screen.removeEventListener("click", swallow, { capture: true }), 600);
+      }
+    }, { capture: true });
+  }
+  setInterval(tickIdle, 1000);
+
   function send(msg) {
     state.socket?.send(JSON.stringify(msg));
   }
+
+  // Un botón de un widget manda su acción al plugin dueño del widget (igual que la app Android).
+  const onWidgetAction = (widget, action, payload) => send({ t: "action", widget, action, payload: payload ?? {} });
+  const draw = (id) => renderNode(state.uis[id], { widget: id, onAction: onWidgetAction, onExpand: openFullscreen });
+
+  // --- pantalla completa de un widget (`card.expandable`) ------------------------------------------
+  // Muestra el mismo widget, en vivo y más grande, ocupando la pantalla del móvil simulado y, si el
+  // navegador lo permite, toda la pantalla del PC. Esc o «Salir» la cierran. Mantiene la pantalla encendida.
+  const fs = { id: null, el: null, body: null, lock: null };
+
+  function paintFullscreen() {
+    if (!fs.id || !state.uis[fs.id]) return;
+    fs.body.replaceChildren(renderNode(state.uis[fs.id], { widget: fs.id, onAction: onWidgetAction, fullscreen: true }));
+  }
+
+  function closeFullscreen() {
+    if (!fs.el) return;
+    fs.el.remove();
+    fs.lock?.release?.().catch(() => {});
+    Object.assign(fs, { id: null, el: null, body: null, lock: null });
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+
+  async function openFullscreen(id) {
+    closeFullscreen();
+    fs.body = h("div", { class: "fs-body" });
+    fs.el = h("div", { class: "fs-overlay", role: "dialog", "aria-label": "Pantalla completa", tabindex: "-1" },
+      h("div", { class: "fs-bar" }, h("button", { type: "button", onclick: closeFullscreen }, icon("minimize"), "Salir")),
+      fs.body,
+    );
+    fs.el.addEventListener("keydown", (e) => e.key === "Escape" && closeFullscreen());
+    fs.id = id;
+    els.screen.append(fs.el);
+    paintFullscreen();
+    fs.el.focus();
+    fs.el.requestFullscreen?.().catch(() => {}); // sin permiso: se queda en la pantalla del móvil simulado
+    try { fs.lock = await navigator.wakeLock?.request("screen"); } catch { /* sin pantalla encendida */ }
+  }
+
+  document.addEventListener("fullscreenchange", () => { if (fs.el && !document.fullscreenElement) closeFullscreen(); });
 
   function answer(notice, actionId) {
     send({ t: "action", id: notice.id, action: actionId });
@@ -154,7 +406,7 @@ export function startPhone(els, options = {}) {
 
   function fillWidget(body, id) {
     const active = state.widgets.some((w) => w.id === id);
-    if (state.uis[id] && active) body.replaceChildren(renderNode(state.uis[id]));
+    if (state.uis[id] && active) body.replaceChildren(draw(id));
     else body.replaceChildren(h("div", { class: "muted small", text: active ? "Sin datos todavía" : "Widget desactivado" }));
     if (body.isConnected) queueFit(body);
   }
@@ -182,7 +434,7 @@ export function startPhone(els, options = {}) {
       const sc = state.shortcuts[tile.ref];
       if (!sc) return null;
       const el = h("button", { class: "tile shortcut", title: sc.label },
-        h("span", { class: "ticon", text: sc.icon || "◻" }),
+        iconEl(sc, "ticon"),
         h("span", { class: "tlabel", text: sc.label }),
       );
       if (sc.color) el.style.setProperty("--tile", sc.color);
@@ -208,7 +460,7 @@ export function startPhone(els, options = {}) {
       // Servidor sin lanzador: lista vertical de widgets.
       pagerBox.replaceChildren(
         h("div", { class: "plist" },
-          state.widgets.filter((w) => state.uis[w.id]).map((w) => renderNode(state.uis[w.id])),
+          state.widgets.filter((w) => state.uis[w.id]).map((w) => draw(w.id)),
         ),
       );
       return;
@@ -260,15 +512,29 @@ export function startPhone(els, options = {}) {
         state.uis[msg.widget] = msg.ui;
         if (state.layout) (state.bodies[msg.widget] || []).forEach((body) => fillWidget(body, msg.widget));
         else renderPager();
+        if (fs.id === msg.widget) paintFullscreen();
         break;
       case "notify": {
         const notice = { id: msg.id, level: msg.level, title: msg.title, body: msg.body || "", actions: msg.actions || [] };
+        const repeated = state.notices.some((n) => n.id === notice.id);
         state.notices = [notice, ...state.notices.filter((n) => n.id !== notice.id)];
-        if (msg.speak) speak([notice.title, notice.body].filter(Boolean).join(". "));
+        const { chime } = state.screen.notices;
+        if (!repeated) playChime(chime);
+        if (msg.speak) {
+          const words = [notice.title, notice.body].filter(Boolean).join(". ");
+          const wait = repeated ? 0 : chimeDelay(chime);
+          if (wait) setTimeout(() => speak(words), wait);
+          else speak(words);
+        }
         if (!notice.actions.length) setTimeout(() => removeNotice(notice.id), 15000);
         renderNotices();
         break;
       }
+      case "screen":
+        state.screen = normalizeScreen(msg);
+        renderNotices();
+        tickIdle();
+        break;
       case "notify.clear":
         state.notices = state.notices.filter((n) => n.id !== msg.id);
         renderNotices();
@@ -305,7 +571,7 @@ export function startPhone(els, options = {}) {
         t: "hello",
         protocol: 1,
         token: pairing.token,
-        features: ["layout"],
+        features: ["layout", "screen"],
         device: { name: options.name ?? "Vista previa (navegador)", model: navigator.platform || "web", app_version: "panel" },
       })),
     );

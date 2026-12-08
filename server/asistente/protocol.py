@@ -40,6 +40,16 @@ def layout(layout: dict[str, Any], shortcuts: list[dict[str, Any]]) -> dict[str,
     return {"t": "layout", "layout": layout, "shortcuts": shortcuts}
 
 
+def screen(settings: dict[str, Any], idle: list[dict[str, Any]]) -> dict[str, Any]:
+    """Cómo se ve el móvil: reloj en reposo, avisos y lo que las APPs ponen en el reposo.
+
+    Mensaje aditivo de v1 (solo para los clientes que declaran la capacidad `"screen"`):
+    `settings` = `{"clock": {"enabled", "idle_seconds", "hour24", "seconds"}, "notices": {"glow", "blur", "speak", "chime"}}` (`chime`: `off|bell|soft|alert`, el timbre que suena al llegar un aviso);
+    `idle` = iconos y avisos bajo el reloj, `[{"id", "app", "icon", "text", "level"}]`.
+    """
+    return {"t": "screen", **settings, "idle": idle}
+
+
 def notify(
     title: str,
     body: str = "",
@@ -74,8 +84,15 @@ def error(message: str) -> dict[str, Any]:
 # Cada nodo: {"type": ..., props..., "children": [...]}
 
 
-def card(title: str | None = None, *children: dict[str, Any]) -> dict[str, Any]:
-    return {"type": "card", "title": title, "children": list(children)}
+def card(title: str | None = None, *children: dict[str, Any], icon: str = "", expandable: bool = False) -> dict[str, Any]:
+    """Tarjeta. Opcionales y aditivos en v1: `icon` (nombre de icono Lucide o un emoji, junto al título) y
+    `expandable` (el cliente ofrece un botón de pantalla completa que muestra la misma tarjeta, más grande)."""
+    node: dict[str, Any] = {"type": "card", "title": title, "children": list(children)}
+    if icon:
+        node["icon"] = icon
+    if expandable:
+        node["expandable"] = True
+    return node
 
 
 def text(value: str, *, style: str = "body") -> dict[str, Any]:
@@ -95,5 +112,31 @@ def progress(label: str, value: float, *, max: float = 100.0) -> dict[str, Any]:
 
 
 def item_list(items: list[dict[str, Any]]) -> dict[str, Any]:
-    # items: [{"title": ..., "subtitle": ...}]
+    # items: [{"title": ..., "subtitle": ..., "tag": ... (opcional)}]
     return {"type": "list", "items": items}
+
+
+def row(*children: dict[str, Any]) -> dict[str, Any]:
+    """Hijos en horizontal, con el mismo ancho (aditivo en v1)."""
+    return {"type": "row", "children": list(children)}
+
+
+def button(
+    label: str,
+    action: str,
+    *,
+    payload: dict[str, Any] | None = None,
+    style: str = "ghost",
+    selected: bool = False,
+    icon: str = "",
+) -> dict[str, Any]:
+    """Botón (`icon`: nombre de icono Lucide, p. ej. "play", o un emoji): al pulsarlo la app envía `{"t": "action", "widget": <id>, "action": action, "payload": payload}`.
+
+    `style`: ghost | primary | danger. `selected` lo resalta (para opciones tipo «chip»).
+    """
+    node: dict[str, Any] = {"type": "button", "label": label, "action": action, "style": style, "selected": selected}
+    if payload:
+        node["payload"] = payload
+    if icon:
+        node["icon"] = icon
+    return node

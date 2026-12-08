@@ -18,6 +18,8 @@
       <button type="button" class="tab on" data-view="panel">Panel</button>
       <button type="button" class="tab" data-view="shortcuts">Atajos</button>
       <button type="button" class="tab" data-view="layout">Launcher</button>
+      <button type="button" class="tab" data-view="apps">APPs</button>
+      <button type="button" class="tab" data-view="ia">IA</button>
     </nav>
     <span class="grow"></span>
     <span id="srv-meta" class="muted small"></span>
@@ -28,6 +30,8 @@
   <main>
     <section class="col" id="view-shortcuts" hidden></section>
     <section class="col" id="view-layout" hidden></section>
+    <section class="col" id="view-apps" hidden></section>
+    <section class="col" id="view-ia" hidden></section>
 
     <section class="col" id="view-panel">
       <article class="card">
@@ -47,6 +51,15 @@
         </div>
         <p id="hook-path" class="muted small"></p>
         <p class="muted small">Se añaden a tu archivo de ajustes de Claude respetando lo que ya tengas, con copia de seguridad. Las sesiones ya abiertas no los recogen; las nuevas, sí.</p>
+        <h3 class="sub">Uso y límites</h3>
+        <ul id="claude-usage" class="list"></ul>
+        <p id="claude-usage-empty" class="muted small" hidden>Aún no hay sesiones de Claude Code que contar.</p>
+        <p id="statusline-note" class="muted small"></p>
+        <div class="row">
+          <button id="statusline-install" class="ghost">Activar límites del plan</button>
+          <button id="statusline-uninstall" class="ghost">Quitar</button>
+        </div>
+        <p class="muted small">Se ve también en el widget Equipo del móvil. Los tokens se cuentan de tus sesiones locales; el % de los límites solo lo entrega Claude Code a su línea de estado, que se añade a tu archivo de ajustes (con copia de seguridad) y no sustituye la tuya si ya tienes una.</p>
       </article>
 
       <article class="card">
@@ -65,19 +78,41 @@
       </article>
 
       <article class="card">
-        <h2>Ajustes</h2>
-        <label class="switch-row"><input type="checkbox" id="speak"> Leer los avisos en voz alta</label>
+        <h2>Avisos y pantalla del móvil</h2>
+        <div class="settings-grid">
+          <label class="switch-row"><input type="checkbox" id="speak"> Leer los avisos en voz alta</label>
+          <label class="select-row"><span>Sonido al llegar un aviso</span>
+            <select id="chime">
+              <option value="bell">Timbre</option>
+              <option value="soft">Suave</option>
+              <option value="alert">Alerta</option>
+              <option value="off">Sin sonido</option>
+            </select>
+          </label>
+          <label class="switch-row"><input type="checkbox" id="glow"> Borde de la pantalla que brilla en pulsos</label>
+          <label class="switch-row"><input type="checkbox" id="blur"> Fondo difuminado tras el aviso</label>
+          <label class="switch-row"><input type="checkbox" id="idle-clock"> Reloj grande cuando el móvil está parado</label>
+          <label class="switch-row"><input type="checkbox" id="clock-24h"> Hora de 24 h</label>
+          <label class="switch-row"><input type="checkbox" id="clock-seconds"> Mostrar segundos</label>
+          <label class="select-row">Mostrar el reloj tras
+            <select id="idle-seconds">
+              <option value="30">30 segundos sin tocarlo</option>
+              <option value="60">1 minuto sin tocarlo</option>
+              <option value="120">2 minutos sin tocarlo</option>
+              <option value="300">5 minutos sin tocarlo</option>
+              <option value="600">10 minutos sin tocarlo</option>
+            </select>
+            sin tocarlo
+          </label>
+        </div>
+        <p class="muted small">Las APPs pueden añadir iconos y avisos cortos bajo el reloj.</p>
       </article>
 
       <article class="card" id="ia">
-        <h2>IA para ordenar el launcher</h2>
-        <p class="muted small">El botón «✨ Autoacoplar con IA» de la pestaña Launcher usa la API de Anthropic con tu propia clave. Solo se envían los nombres de tus widgets y atajos (nunca rutas, comandos ni teclas) y lo que escribas como deseo. La clave se guarda en el almacén de credenciales del sistema.</p>
+        <h2>Inteligencia artificial</h2>
+        <p class="muted small">Modelos de la nube (Anthropic, OpenAI, DeepSeek, compatibles) o locales con llama.cpp, con tus propias claves. Solo se envía a la IA lo que pides con un botón.</p>
         <p id="ai-status" class="muted small" role="status"></p>
-        <div class="row">
-          <input id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" aria-label="Clave de la API de Anthropic">
-          <button id="ai-save" type="button">Guardar clave</button>
-          <button id="ai-clear" type="button" class="ghost">Quitar</button>
-        </div>
+        <div class="row"><button id="ai-open" type="button">Modelos y claves…</button></div>
       </article>
 
       <article class="card" id="vincular">

@@ -1,5 +1,5 @@
 // Pestaña «Atajos»: crear, editar y probar atajos, y añadir los predefinidos.
-import { h, api } from "./common.js";
+import { h, api, iconEl } from "./common.js";
 
 const KINDS = {
   pc: [
@@ -55,7 +55,7 @@ export function initShortcuts(root) {
     listEl.replaceChildren(
       ...state.shortcuts.map((s) =>
         h("li", {},
-          h("span", { class: "sc-icon", text: s.icon || "◻" }),
+          iconEl(s, "sc-icon"),
           h("span", { class: "what" },
             s.label,
             h("small", { text: `${s.target === "pc" ? "PC" : "Móvil"} · ${describe(s)}` }),

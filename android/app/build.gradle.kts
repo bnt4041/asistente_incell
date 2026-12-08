@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -13,13 +15,32 @@ android {
         minSdk = 26
         targetSdk = 35
         // Sube versionCode en cada versión que quieras ofrecer: la app instalada se actualiza si el del PC es mayor.
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 9
+        versionName = "0.5.1"
     }
 
+    // Firma con el certificado de android/signing (fuera de git). Sin él (otro equipo) se usa la firma de
+    // depuración de Android y la app no se podrá actualizar sobre una instalada con el certificado propio.
+    val signingProps = Properties().apply {
+        val file = rootProject.file("signing/keystore.properties")
+        if (file.exists()) file.inputStream().use { load(it) }
+    }
+    val ownSigning = if (signingProps.isNotEmpty()) {
+        signingConfigs.create("asistente") {
+            storeFile = rootProject.file(signingProps.getProperty("storeFile"))
+            storePassword = signingProps.getProperty("storePassword")
+            keyAlias = signingProps.getProperty("keyAlias")
+            keyPassword = signingProps.getProperty("keyPassword")
+        }
+    } else null
+
     buildTypes {
+        debug {
+            ownSigning?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = false
+            ownSigning?.let { signingConfig = it }
         }
     }
 

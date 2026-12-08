@@ -5,36 +5,51 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import json
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+import mimetypes
 from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from . import protocol
 from .admin import build_admin_router, lan_ip, mount_panel
 from .ai import AIService
 from .apk import apk_info, find_apk, update_info
 from .apps import AppsCache
-from .config import Config
+from .appsys.catalog import DEFAULT_INDEX_URL, RemoteCatalog
+from .appsys.manager import AppManager
+from .appsys.office import TeamsService
+from .appsys.runtime import Services
+from .appsys.stt import SttService
+from .claude_usage import ClaudeUsage
+from .config import Config, data_dir
 from .hub import Hub
+from .icons import IconService
 from .layout import LayoutStore, prune, with_landscape
 from .pairing import PairingStore, pair_link, render_error_page, render_pair_page, safe_host
 from .plugins import Plugin, default_plugins
 from .plugins.claude_events import ClaudeEvents
 from .plugins.shortcuts import Shortcuts
+from .plugins.system_stats import SystemStats
+from .secrets_store import default_store
 from .security import require_local
 from .shortcuts import Runner, ShortcutStore, public_view
 
 HELLO_TIMEOUT = 5.0
 
 # La página pública de vinculación solo carga su propia hoja de estilos.
+# Windows no siempre conoce el tipo de las fuentes web: sin esto se servirían como binario genérico.
+mimetypes.add_type("font/woff2", ".woff2")
+
 PAIR_PAGE_HEADERS = {
     "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'",
 }
 
 
@@ -46,8 +61,14 @@ def create_app(
     runner: Runner | None = None,
     apps_cache: AppsCache | None = None,
     ai_service: AIService | None = None,
+    icon_service: IconService | None = None,
+    stt_service: SttService | None = None,
+    remote_catalog: RemoteCatalog | None = None,
+    apps_data_dir: Path | None = None,
+    claude_usage: ClaudeUsage | None = None,
 ) -> FastAPI:
     hub = Hub(speak=config.speak)
+    hub.apply_config(config)
     pairing_store = PairingStore()
 
     def apk_provider() -> Path | None:
@@ -60,6 +81,17 @@ def create_app(
     layout_store = LayoutStore(base / "layout.json" if base else None)
     runner = runner or Runner()
     apps_cache = apps_cache or AppsCache()
+    icon_service = icon_service or IconService(base / "icons" if base else None)
+
+    # APPs: incluidas con el asistente (`builtin_apps/`) e instaladas desde el panel (`<datos>/apps/`).
+    ai_service = ai_service or AIService(default_store(base or data_dir()), data_dir=base or data_dir())
+    stt_service = stt_service or SttService(base / "models" if base else None)
+    remote_catalog = remote_catalog or RemoteCatalog(os.environ.get("ASISTENTE_APPS_INDEX") or DEFAULT_INDEX_URL)
+    app_manager = AppManager(
+        hub, Services(ai=ai_service, stt=stt_service, teams=TeamsService(default_store(base or data_dir()))), apps_data_dir if apps_data_dir is not None else base,
+        Path(__file__).parent / "builtin_apps",
+    )
+    app_manager.load_enabled()  # antes de arrancar el hub: las APPs activas arrancan con él
 
     def layout_message() -> dict[str, Any]:
         stored = shortcut_store.list()
@@ -71,7 +103,12 @@ def create_app(
 
     hub.layout_message = layout_message
 
+    # Uso de Claude (sesiones locales + límites de la línea de estado): lo muestra el widget «Equipo» y el panel.
+    claude_usage = claude_usage or ClaudeUsage(base)
     plugin_list = list(plugins if plugins is not None else default_plugins())
+    for plugin in plugin_list:
+        if isinstance(plugin, SystemStats):
+            plugin.ai, plugin.claude = ai_service, claude_usage
     plugin_list.append(Shortcuts(shortcut_store, runner))
     for plugin in plugin_list:
         hub.register(plugin)
@@ -79,10 +116,20 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await hub.start(config.disabled_plugins)
+        await asyncio.to_thread(ai_service.warm_on_start)  # IA local lista antes de la primera pregunta (en segundo plano)
+
+        async def watch_claude_usage() -> None:
+            while True:
+                await asyncio.to_thread(claude_usage.refresh)
+                await asyncio.sleep(30)
+
+        usage_task = asyncio.create_task(watch_claude_usage(), name="claude-usage")
         try:
             yield
         finally:
+            usage_task.cancel()
             await hub.shutdown()
+            await asyncio.to_thread(ai_service.shutdown)  # apaga el motor local si estaba cargado
 
     app = FastAPI(title="asistente", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.hub = hub
@@ -105,6 +152,18 @@ def create_app(
     async def app_version() -> JSONResponse:
         """Versión del APK que ofrece este PC: la app instalada la consulta para actualizarse."""
         return JSONResponse(update_info(apk_provider()), headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/shortcut-icon/{sid}")
+    async def shortcut_icon(sid: str, authorization: str = Header(default="")) -> Response:
+        """Icono original de un atajo del PC para la app. Pide el token: revela qué apps hay instaladas."""
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not hmac.compare_digest(token.strip(), config.token):
+            raise HTTPException(status_code=401, detail="token inválido")
+        item = shortcut_store.get(sid)
+        png = await asyncio.to_thread(icon_service.get, item) if item is not None else None
+        if png is None:
+            raise HTTPException(status_code=404, detail="sin icono")
+        return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.get("/api/pair/{code}")
     async def pair_exchange(code: str, request: Request) -> JSONResponse:
@@ -187,11 +246,27 @@ def create_app(
             },
         )
         try:
+            can_mic = "mic" in (hub.clients().get(ws) or {}).get("features", [])
             while True:
-                msg = await ws.receive_json()
+                message = await ws.receive()
+                if message["type"] == "websocket.disconnect":
+                    break
+                if message.get("bytes") is not None:
+                    # Audio del micrófono del móvil (PCM16 16 kHz mono); solo de apps que lo anunciaron.
+                    if can_mic:
+                        hub.phone_mic.feed(message["bytes"])
+                    continue
+                try:
+                    msg = json.loads(message.get("text") or "")
+                except ValueError:
+                    continue
+                if not isinstance(msg, dict):
+                    continue
                 kind = msg.get("t")
                 if kind == "ping":
                     await ws.send_json({"t": "pong"})
+                elif kind == "mic.state" and can_mic:
+                    hub.phone_mic.state(bool(msg.get("ok")), str(msg.get("reason", "")))
                 elif kind == "action":
                     # Respuesta a un aviso con botones, o acción de un widget.
                     if not hub.resolve(str(msg.get("id", "")), str(msg.get("action", ""))):
@@ -203,6 +278,7 @@ def create_app(
         finally:
             hub.disconnect(ws)
 
+    app.state.apps = app_manager
     app.state.shortcuts = shortcut_store
     app.state.layout = layout_store
     app.include_router(
@@ -217,6 +293,11 @@ def create_app(
             runner=runner,
             apps_cache=apps_cache,
             ai_service=ai_service,
+            icon_service=icon_service,
+            app_manager=app_manager,
+            stt_service=stt_service,
+            remote_catalog=remote_catalog,
+            claude_usage=claude_usage,
         )
     )
     mount_panel(app)

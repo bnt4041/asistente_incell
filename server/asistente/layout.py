@@ -172,6 +172,37 @@ class Occupancy:
         return None
 
 
+def add_widget(layout: dict[str, Any], ref: str, w: int, h: int, title: str = "") -> dict[str, Any]:
+    """Copia del diseño con una casilla más para el widget `ref`.
+
+    Va al primer hueco libre de w×h; si no cabe en ninguna página, a una página nueva. Si el widget
+    ya está en el diseño no se añade otra vez. Lanza `LayoutError` si no hay sitio.
+    """
+    out = copy.deepcopy(layout)
+    columns, rows = out["columns"], out["rows"]
+    w, h = min(w, columns), min(h, rows)
+    if any(t["type"] == "widget" and t["ref"] == ref for page in out["pages"] for t in page["tiles"]):
+        return out
+    for page in out["pages"]:
+        occupancy = Occupancy(columns, rows)
+        for t in page["tiles"]:
+            occupancy.put(t["x"], t["y"], t["w"], t["h"])
+        spot = occupancy.first_fit(w, h)
+        if spot is not None:
+            tile_ids = {t["id"] for p in out["pages"] for t in p["tiles"]}
+            page["tiles"].append({"id": _unique_id(f"t-{ref}"[:32], tile_ids, "t"), "type": "widget", "ref": ref, "x": spot[0], "y": spot[1], "w": w, "h": h})
+            return out
+    if len(out["pages"]) >= MAX_PAGES:
+        raise LayoutError("No queda sitio en el launcher: quita algo o crea espacio")
+    page_ids = {p["id"] for p in out["pages"]}
+    out["pages"].append({
+        "id": _unique_id("p-" + ref[:28], page_ids, "p"),
+        "title": (title or ref)[:24],
+        "tiles": [{"id": f"t-{ref}"[:32], "type": "widget", "ref": ref, "x": 0, "y": 0, "w": w, "h": h}],
+    })
+    return out
+
+
 def _round(value: float) -> int:
     return int(value + 0.5)
 
