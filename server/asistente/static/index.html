@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Asistente · Panel</title>
+  <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="/static/logo.svg" alt="" width="32" height="32">
+      <h1>Asistente</h1>
+    </div>
+    <nav class="tabs" id="tabs" aria-label="Secciones">
+      <button type="button" class="tab on" data-view="panel">Panel</button>
+      <button type="button" class="tab" data-view="shortcuts">Atajos</button>
+      <button type="button" class="tab" data-view="layout">Launcher</button>
+    </nav>
+    <span class="grow"></span>
+    <span id="srv-meta" class="muted small"></span>
+    <span class="status-chip"><span id="srv-dot" class="dot"></span><span id="srv-text">Conectando…</span></span>
+    <button type="button" id="theme-toggle" class="icon-btn" title="Tema" aria-label="Cambiar tema"></button>
+  </header>
+
+  <main>
+    <section class="col" id="view-shortcuts" hidden></section>
+    <section class="col" id="view-layout" hidden></section>
+
+    <section class="col" id="view-panel">
+      <article class="card">
+        <h2>Dispositivos conectados</h2>
+        <ul id="devices" class="list"></ul>
+        <p id="devices-empty" class="muted">Ninguno todavía. La vista previa de la derecha cuenta como dispositivo.</p>
+      </article>
+
+      <article class="card">
+        <h2>Claude</h2>
+        <p class="muted">Avisos cuando Claude termina o te necesita (pestaña Code de Claude Desktop).</p>
+        <ul id="hook-events" class="list"></ul>
+        <p id="hook-error" class="err"></p>
+        <div class="row">
+          <button id="hook-install">Instalar hooks</button>
+          <button id="hook-uninstall" class="ghost">Quitar</button>
+        </div>
+        <p id="hook-path" class="muted small"></p>
+        <p class="muted small">Se añaden a tu archivo de ajustes de Claude respetando lo que ya tengas, con copia de seguridad. Las sesiones ya abiertas no los recogen; las nuevas, sí.</p>
+      </article>
+
+      <article class="card">
+        <h2>Probar avisos</h2>
+        <div class="row wrap">
+          <button data-test="success">Tarea terminada</button>
+          <button data-test="attention">Claude te necesita</button>
+          <button data-test="info" class="ghost">Aviso simple</button>
+          <button data-test="ask" class="ghost">Con botones</button>
+        </div>
+      </article>
+
+      <article class="card">
+        <h2>Widgets</h2>
+        <ul id="plugins" class="list"></ul>
+      </article>
+
+      <article class="card">
+        <h2>Ajustes</h2>
+        <label class="switch-row"><input type="checkbox" id="speak"> Leer los avisos en voz alta</label>
+      </article>
+
+      <article class="card" id="ia">
+        <h2>IA para ordenar el launcher</h2>
+        <p class="muted small">El botón «✨ Autoacoplar con IA» de la pestaña Launcher usa la API de Anthropic con tu propia clave. Solo se envían los nombres de tus widgets y atajos (nunca rutas, comandos ni teclas) y lo que escribas como deseo. La clave se guarda en el almacén de credenciales del sistema.</p>
+        <p id="ai-status" class="muted small" role="status"></p>
+        <div class="row">
+          <input id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" aria-label="Clave de la API de Anthropic">
+          <button id="ai-save" type="button">Guardar clave</button>
+          <button id="ai-clear" type="button" class="ghost">Quitar</button>
+        </div>
+      </article>
+
+      <article class="card" id="vincular">
+        <h2>Vincular el móvil</h2>
+        <div class="pair">
+          <img id="pair-qr" alt="QR para vincular el móvil" width="190" height="190" hidden>
+          <div>
+            <ol class="steps">
+              <li>Escanea el QR con la cámara del móvil (misma Wi-Fi que este PC).</li>
+              <li>Descarga e instala la app. Android pedirá permiso para instalar desde el navegador.</li>
+              <li>Pulsa «Abrir en la app» y confirma la conexión.</li>
+            </ol>
+            <p class="small"><strong>¿Ya tienes la app?</strong> Ábrela, pulsa <em>Ajustes → Escanear QR</em> y apunta a este mismo QR.</p>
+            <p id="pair-expiry" class="muted small"></p>
+            <div class="row"><button id="pair-new" class="ghost">Generar código nuevo</button></div>
+          </div>
+        </div>
+        <p id="pair-url" class="muted small url"></p>
+        <p class="muted small">Sin cifrar: úsalo solo en tu red de casa. El emparejamiento con TLS llegará más adelante.</p>
+      </article>
+
+      <article class="card">
+        <h2>App para Android</h2>
+        <p id="apk-info" class="muted"></p>
+        <div class="row"><a id="apk-download" class="btn" href="/download/asistente.apk" download hidden>Descargar APK en este PC</a></div>
+        <p class="muted small">Versión de pruebas con firma de depuración. Para publicarla hará falta una firma de producción.</p>
+      </article>
+
+      <article class="card">
+        <h2>Conexión manual</h2>
+        <dl>
+          <dt>IP del PC</dt><dd id="pair-host">—</dd>
+          <dt>Puerto</dt><dd id="pair-port">—</dd>
+          <dt>Token</dt><dd id="pair-token">••••••••</dd>
+        </dl>
+        <div class="row">
+          <button id="token-show" class="ghost">Mostrar token</button>
+          <button id="token-copy" class="ghost">Copiar token</button>
+        </div>
+      </article>
+
+      <article class="card">
+        <h2>Actividad reciente</h2>
+        <ul id="recent" class="list"></ul>
+        <p id="recent-empty" class="muted">Sin actividad.</p>
+      </article>
+    </section>
+
+    <aside class="phone-wrap">
+      <div class="phone" id="phone-frame">
+        <div class="phone-status"><span id="ph-dot" class="dot"></span><span id="ph-text">Desconectado</span></div>
+        <div id="phone" class="phone-screen"></div>
+      </div>
+      <div class="phone-actions">
+        <button id="rotate" class="ghost" type="button">⟳ Girar</button>
+        <button id="open-emulator" class="ghost" type="button">Abrir en ventana aparte</button>
+      </div>
+      <label class="switch-row center small"><input type="checkbox" id="preview-speak" checked> Voz en esta vista previa</label>
+      <p class="muted small center">Emulador del móvil: usa el mismo protocolo que la app.</p>
+    </aside>
+  </main>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

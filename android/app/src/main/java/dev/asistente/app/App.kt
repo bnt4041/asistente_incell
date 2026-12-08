@@ -1,0 +1,339 @@
+package dev.asistente.app
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+@Composable
+fun App(vm: MainViewModel) {
+    val conn by vm.client.state.collectAsStateWithLifecycle()
+    val error by vm.client.lastError.collectAsStateWithLifecycle()
+    val widgets by vm.client.widgets.collectAsStateWithLifecycle()
+    val uis by vm.client.uis.collectAsStateWithLifecycle()
+    val notices by vm.client.notices.collectAsStateWithLifecycle()
+    val layout by vm.client.layout.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val themeMode by vm.themeMode.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val pending by vm.pendingPairing.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+    val update by vm.update.collectAsStateWithLifecycle()
+    var showSettings by remember { mutableStateOf(false) }
+    var showUpdate by remember { mutableStateOf(false) }
+
+    // Lector de QR: el panel del PC muestra el código; la app lo canjea por los datos de conexión.
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result -> vm.handleScan(result.contents) }
+    val startScan: () -> Unit = {
+        showSettings = false
+        scanner.launch(
+            ScanOptions()
+                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setPrompt("Apunta al QR del panel del PC")
+                .setBeepEnabled(false)
+                .setOrientationLocked(false)
+        )
+    }
+
+    LaunchedEffect(message) {
+        message?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            vm.clearMessage()
+        }
+    }
+
+    // Cada vez que se conecta con el PC se comprueba (con freno de 30 min) si hay versión nueva.
+    LaunchedEffect(conn) {
+        if (conn == Conn.Connected) vm.checkForUpdate(silent = true)
+    }
+
+    if (showUpdate) {
+        UpdateDialog(
+            state = update,
+            installedName = vm.installedVersion.second,
+            onInstall = vm::downloadAndInstall,
+            onContinue = vm::retryUpdate,
+            onCheckAgain = { vm.checkForUpdate(silent = false) },
+            onCancelDownload = vm::cancelDownload,
+            onClose = {
+                showUpdate = false
+                if (update is UpdateState.Failed || update is UpdateState.NeedsPermission) vm.dismissUpdate()
+            },
+        )
+    }
+
+    // Se muestra siempre el destino: así se detecta un enlace que apunte a un equipo ajeno.
+    pending?.let { p ->
+        AlertDialog(
+            onDismissRequest = vm::dismissPairing,
+            title = { Text("Vincular con este PC") },
+            text = { Text("La app se conectará a ${p.host}:${p.port}. Confirma solo si es tu ordenador.") },
+            confirmButton = { TextButton(onClick = vm::confirmPairing) { Text("Vincular") } },
+            dismissButton = { TextButton(onClick = vm::dismissPairing) { Text("Cancelar") } },
+        )
+    }
+
+    if (showSettings || !settings.isComplete) {
+        SettingsDialog(
+            initial = settings,
+            themeMode = themeMode,
+            onTheme = vm::setThemeMode,
+            canDismiss = settings.isComplete,
+            onScan = startScan,
+            installedName = vm.installedVersion.second,
+            update = update,
+            onCheckUpdate = { vm.checkForUpdate(silent = false) },
+            onShowUpdate = {
+                showSettings = false
+                showUpdate = true
+            },
+            onDismiss = { showSettings = false },
+            onSave = {
+                vm.save(it)
+                showSettings = false
+            },
+        )
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = if (landscape) 6.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (landscape) 6.dp else 12.dp),
+    ) {
+        StatusBar(
+            conn,
+            error,
+            updateAvailable = update is UpdateState.Available || update is UpdateState.Downloading ||
+                update is UpdateState.NeedsPermission,
+            onUpdate = { showUpdate = true },
+            onSettings = { showSettings = true },
+        )
+
+        val current = layout
+        if (current != null) {
+            // Launcher: avisos arriba (con límite de altura) y las páginas de la rejilla debajo.
+            if (notices.isNotEmpty()) {
+                Column(
+                    Modifier.heightIn(max = if (landscape) 150.dp else 260.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    notices.forEach { NoticeCard(it, vm) }
+                }
+            }
+            LauncherPager(
+                layout = current,
+                grid = current.gridFor(landscape),
+                widgets = widgets,
+                uis = uis,
+                modifier = Modifier.weight(1f),
+                onShortcut = { sc ->
+                    if (sc.isPc) {
+                        val sent = vm.client.runShortcut(sc.id)
+                        Toast.makeText(
+                            context,
+                            if (sent) "Enviado al PC: ${sc.label}" else "Sin conexión con el PC",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    } else {
+                        runPhoneShortcut(context, sc)
+                    }
+                },
+            )
+        } else {
+            // Servidor sin launcher: lista vertical de avisos y widgets.
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(notices, key = { it.id }) { notice -> NoticeCard(notice, vm) }
+                items(widgets, key = { it.id }) { widget ->
+                    uis[widget.id]?.let { UiNode(it) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoticeCard(notice: Notice, vm: MainViewModel) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = levelColor(notice.level).copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.surface),
+        ),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(notice.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = levelColor(notice.level))
+            if (notice.body.isNotBlank()) Text(notice.body)
+            if (notice.actions.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    notice.actions.forEach { action ->
+                        Button(onClick = { vm.client.answer(notice, action) }) { Text(action.label) }
+                    }
+                }
+            } else {
+                TextButton(onClick = { vm.client.dismiss(notice) }) { Text("Cerrar") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusBar(
+    conn: Conn,
+    error: String?,
+    updateAvailable: Boolean,
+    onUpdate: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    val (color, label) = when (conn) {
+        Conn.Connected -> levelColor("success") to "Conectado"
+        Conn.Connecting -> levelColor("warning") to "Conectando…"
+        Conn.AuthFailed -> levelColor("error") to "Token incorrecto"
+        Conn.Disconnected -> levelColor("error") to "Sin conexión"
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(10.dp).background(color, CircleShape))
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(label, fontWeight = FontWeight.SemiBold)
+            if (conn != Conn.Connected && !error.isNullOrBlank()) {
+                Text(error, fontSize = 12.sp, color = MutedColor)
+            }
+        }
+        if (updateAvailable) {
+            TextButton(onClick = onUpdate) {
+                Text("Actualizar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            }
+        }
+        TextButton(onClick = onSettings) { Text("Ajustes") }
+    }
+}
+
+@Composable
+private fun SettingsDialog(
+    initial: ServerSettings,
+    themeMode: ThemeMode,
+    onTheme: (ThemeMode) -> Unit,
+    canDismiss: Boolean,
+    onScan: () -> Unit,
+    installedName: String,
+    update: UpdateState,
+    onCheckUpdate: () -> Unit,
+    onShowUpdate: () -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (ServerSettings) -> Unit,
+) {
+    var host by remember { mutableStateOf(initial.host) }
+    var port by remember { mutableStateOf(initial.port.toString()) }
+    var token by remember { mutableStateOf(initial.token) }
+
+    AlertDialog(
+        onDismissRequest = { if (canDismiss) onDismiss() },
+        title = { Text("Conectar con el PC") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Text("Escanear QR del PC") }
+                Text(
+                    "Abre el panel del PC (Vincular el móvil) y apunta al QR. O escribe los datos a mano:",
+                    fontSize = 12.sp,
+                    color = MutedColor,
+                )
+                OutlinedTextField(host, { host = it }, label = { Text("IP del PC") }, singleLine = true)
+                OutlinedTextField(port, { port = it.filter(Char::isDigit) }, label = { Text("Puerto") }, singleLine = true)
+                OutlinedTextField(token, { token = it }, label = { Text("Token") }, singleLine = true)
+                Text("Tema", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = mode == themeMode,
+                            onClick = { onTheme(mode) },
+                            label = { Text(mode.label) },
+                        )
+                    }
+                }
+                Text("Versión", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
+                val status = when (update) {
+                    UpdateState.Checking -> "Buscando en el PC…"
+                    UpdateState.UpToDate -> "Estás al día."
+                    is UpdateState.Failed -> update.message
+                    is UpdateState.Available -> "Hay una versión nueva: ${update.info.versionName}."
+                    is UpdateState.Downloading, is UpdateState.NeedsPermission -> "Actualización en curso."
+                    UpdateState.Idle -> ""
+                }
+                Text("Instalada: $installedName" + if (status.isNotEmpty()) " · $status" else "", fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onCheckUpdate, enabled = update != UpdateState.Checking) {
+                        Text("Buscar actualizaciones")
+                    }
+                    if (update is UpdateState.Available) TextButton(onClick = onShowUpdate) { Text("Instalar…") }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = host.isNotBlank() && token.isNotBlank() && port.isNotBlank(),
+                onClick = { onSave(ServerSettings(host, port.toIntOrNull() ?: 8765, token)) },
+            ) { Text("Conectar") }
+        },
+        dismissButton = {
+            if (canDismiss) TextButton(onClick = onDismiss) { Text("Cancelar") }
+        },
+    )
+}

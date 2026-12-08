@@ -1,0 +1,18 @@
+/* Página pública de vinculación (la abre el móvil). Sigue el modo claro/oscuro del móvil. */
+:root {
+  color-scheme: dark light;
+  --bg: #0a0b0f; --surface: #13151b; --line: #252936; --text: #eef0f6; --muted: #8e96ab;
+  --accent: #8b6dff; --accent-2: #3b8bff;
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f3f4fa; --surface: #fff; --line: #e2e5ef; --text: #171a26; --muted: #667089; --accent: #6a4cf5; --accent-2: #2f7df6; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 480px; margin: 0 auto; padding: 28px 20px; }
+h1 { display: flex; align-items: center; gap: 12px; font-size: 24px; margin: 0 0 22px; letter-spacing: -.01em; }
+h1 img { display: block; border-radius: 10px; }
+h2 { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin: 0 0 12px; }
+section { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 18px 20px; margin-bottom: 16px; }
+p { color: var(--muted); margin: 12px 0 0; font-size: 14px; }
+.btn { display: block; text-align: center; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); text-decoration: none; padding: 14px; border-radius: 12px; font-weight: 600; }

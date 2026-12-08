@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rejilla de casillas (el launcher) y un punto amarillo (el asistente), dentro de la zona segura. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#F2FFFFFF"
+        android:pathData="M37.2,31.2 H46.2 A6,6 0 0 1 52.2,37.2 V46.2 A6,6 0 0 1 46.2,52.2 H37.2 A6,6 0 0 1 31.2,46.2 V37.2 A6,6 0 0 1 37.2,31.2 Z" />
+    <path
+        android:fillColor="#F2FFFFFF"
+        android:pathData="M61.8,31.2 H70.8 A6,6 0 0 1 76.8,37.2 V46.2 A6,6 0 0 1 70.8,52.2 H61.8 A6,6 0 0 1 55.8,46.2 V37.2 A6,6 0 0 1 61.8,31.2 Z" />
+    <path
+        android:fillColor="#F2FFFFFF"
+        android:pathData="M37.2,55.8 H46.2 A6,6 0 0 1 52.2,61.8 V70.8 A6,6 0 0 1 46.2,76.8 H37.2 A6,6 0 0 1 31.2,70.8 V61.8 A6,6 0 0 1 37.2,55.8 Z" />
+    <path
+        android:fillColor="#FFD166"
+        android:pathData="M55.8,66.3 a10.5,10.5 0 1,0 21,0 a10.5,10.5 0 1,0 -21,0 Z" />
+</vector>

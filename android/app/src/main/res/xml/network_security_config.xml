@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SOLO DESARROLLO: permite ws:// sin cifrar en la LAN.
+  TODO: sustituir por TLS con huella del certificado fijada desde el QR de emparejamiento.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

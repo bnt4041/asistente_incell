@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Asistente · Emulador</title>
+  <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="emulator">
+  <div class="phone">
+    <div class="phone-status"><span id="ph-dot" class="dot"></span><span id="ph-text">Desconectado</span></div>
+    <div id="phone" class="phone-screen"></div>
+  </div>
+  <label class="switch-row center small"><input type="checkbox" id="preview-speak" checked> Voz</label>
+  <script type="module" src="/static/emulator.js"></script>
+</body>
+</html>

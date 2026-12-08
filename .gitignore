@@ -1,0 +1,32 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+*.apk
+*.keystore
+dist/
+server/build/
+*.spec
+local.properties
+.gradle/
+# Generados por tools/build-exe.ps1
+dist-next/
+server/assets/icon.ico
+server/asistente/apk/asistente.json
+# Android / IDE
+android/build/
+android/app/build/
+android/.idea/
+android/.kotlin/
+*.iml
+.idea/
+.vscode/
+# Datos locales y secretos
+config.json
+layout.json
+shortcuts.json
+secrets.json
+.env
+*.log
