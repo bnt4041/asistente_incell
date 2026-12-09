@@ -122,7 +122,8 @@ fun IdleClock(config: ScreenConfig, onWake: () -> Unit) {
         val controller = (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+        // Al salir solo vuelve la barra de estado: los botones de Android se quedan ocultos.
+        onDispose { controller?.show(WindowInsetsCompat.Type.statusBars()) }
     }
     val text = clockText(now.hour, now.minute, now.second, config.clock)
     val (dx, dy) = burnInShift(now.hour * 60 + now.minute)

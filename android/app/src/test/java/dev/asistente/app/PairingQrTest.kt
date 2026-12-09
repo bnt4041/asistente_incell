@@ -55,6 +55,20 @@ class PairingQrTest {
     }
 
     @Test
+    fun elCanjeTraeNombreEIdDelPc() {
+        val settings = PairingQr.fromExchange(
+            "192.168.0.79", """{"host":"x","port":8765,"token":"tok-1","name":"MI-PC","id":"ab12cd34ef56ab12"}""",
+        )
+        assertEquals(ServerSettings("192.168.0.79", 8765, "tok-1", "MI-PC", "ab12cd34ef56ab12"), settings)
+    }
+
+    @Test
+    fun elEnlaceDirectoTraeNombreEId() {
+        val t = PairingQr.parse("asistente://pair?host=10.0.0.2&port=8765&token=tok&name=MI-PC&id=ab12cd34ef56ab12")
+        assertEquals(ServerSettings("10.0.0.2", 8765, "tok", "MI-PC", "ab12cd34ef56ab12"), (t as QrTarget.Direct).settings)
+    }
+
+    @Test
     fun respuestaMalformadaSeIgnora() {
         assertNull(PairingQr.fromExchange("192.168.0.79", "no es json"))
         assertNull(PairingQr.fromExchange("192.168.0.79", """{"port":8765}"""))

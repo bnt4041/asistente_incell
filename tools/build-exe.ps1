@@ -88,7 +88,7 @@ try {
         --add-data "$server\asistente\builtin_apps;asistente\builtin_apps" `
         --collect-submodules uvicorn --hidden-import pystray._win32 `
         --collect-all faster_whisper --collect-all ctranslate2 --collect-all onnxruntime --collect-all av `
-        --collect-all soundcard --hidden-import numpy --hidden-import cffi `
+        --collect-all soundcard --collect-all zeroconf --collect-all ifaddr --hidden-import numpy --hidden-import cffi `
         @hidden `
         --distpath $dist `
         --workpath (Join-Path $server 'build\pyi') `

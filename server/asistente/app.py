@@ -21,6 +21,7 @@ from .admin import build_admin_router, lan_ip, mount_panel
 from .ai import AIService
 from .apk import apk_info, find_apk, update_info
 from .apps import AppsCache
+from .discovery import Advertiser
 from .appsys.catalog import DEFAULT_INDEX_URL, RemoteCatalog
 from .appsys.manager import AppManager
 from .appsys.office import TeamsService
@@ -31,7 +32,7 @@ from .config import Config, data_dir
 from .hub import Hub
 from .icons import IconService
 from .layout import LayoutStore, prune, with_landscape
-from .pairing import PairingStore, pair_link, render_error_page, render_pair_page, safe_host
+from .pairing import PairingStore, pair_link, pc_name, render_error_page, render_pair_page, safe_host
 from .plugins import Plugin, default_plugins
 from .plugins.claude_events import ClaudeEvents
 from .plugins.shortcuts import Shortcuts
@@ -66,6 +67,7 @@ def create_app(
     remote_catalog: RemoteCatalog | None = None,
     apps_data_dir: Path | None = None,
     claude_usage: ClaudeUsage | None = None,
+    advertise: bool = False,
 ) -> FastAPI:
     hub = Hub(speak=config.speak)
     hub.apply_config(config)
@@ -117,6 +119,9 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await hub.start(config.disabled_plugins)
         await asyncio.to_thread(ai_service.warm_on_start)  # IA local lista antes de la primera pregunta (en segundo plano)
+        advertiser = Advertiser(config.port, config.server_id, pc_name()) if advertise else None
+        if advertiser is not None:
+            await advertiser.start()  # mDNS: el móvil encuentra el PC aunque cambie su IP
 
         async def watch_claude_usage() -> None:
             while True:
@@ -128,6 +133,8 @@ def create_app(
             yield
         finally:
             usage_task.cancel()
+            if advertiser is not None:
+                await advertiser.stop()
             await hub.shutdown()
             await asyncio.to_thread(ai_service.shutdown)  # apaga el motor local si estaba cargado
 
@@ -174,7 +181,10 @@ def create_app(
         if not pairing_store.validate(code):
             return JSONResponse({"error": "código no válido o caducado"}, status_code=404, headers=headers)
         host = safe_host(request.headers.get("host", ""), lan_ip())
-        return JSONResponse({"host": host, "port": config.port, "token": config.token}, headers=headers)
+        return JSONResponse(
+            {"host": host, "port": config.port, "token": config.token, "name": pc_name(), "id": config.server_id},
+            headers=headers,
+        )
 
     @app.get("/pair/{code}", response_class=HTMLResponse)
     async def pair_page(code: str, request: Request) -> HTMLResponse:
@@ -191,7 +201,7 @@ def create_app(
                 headers=PAIR_PAGE_HEADERS,
             )
         host = safe_host(request.headers.get("host", ""), lan_ip())
-        link = pair_link(host, config.port, config.token)
+        link = pair_link(host, config.port, config.token, pc_name(), config.server_id)
         apk = apk_provider()
         size = apk_info(apk).get("size_mb") if apk else None
         return HTMLResponse(render_pair_page(link=link, apk_mb=size), headers=PAIR_PAGE_HEADERS)

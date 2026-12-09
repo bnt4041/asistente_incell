@@ -144,7 +144,7 @@ def test_claude_usage_une_las_dos_fuentes(tmp_path, transcripts):
     usage = ClaudeUsage(tmp_path, tx)
     assert usage.cached()["usage"] == {}  # aún no se ha leído nada
     usage.refresh()
-    (tmp_path / "claude-limits.json").write_text(json.dumps({"seven_day": {"used": 10, "resets_at": NOW + 9999}}), encoding="utf-8")
+    (tmp_path / "claude-limits.json").write_text(json.dumps({"seven_day": {"used": 10, "resets_at": 4102444800}}), encoding="utf-8")
     data = usage.cached()
     assert data["usage"]["seven_day"]["messages"] == 1 and data["limits"]["seven_day"]["used"] == 10.0
 

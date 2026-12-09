@@ -26,13 +26,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val pc = PcHttp(app)
 
-    val client = AssistantClient(appVersion = pc.installed().second, onSpeak = ::speak, onChime = chimePlayer::play)
+    private val discovery = LanDiscovery(app)
+
+    val client = AssistantClient(
+        appVersion = pc.installed().second,
+        onSpeak = ::speak,
+        onChime = chimePlayer::play,
+        resolver = discovery::find,
+        onHostFound = ::rememberHost,
+    )
 
     private val _settings = MutableStateFlow(
         ServerSettings(
             host = prefs.getString("host", "").orEmpty(),
             port = prefs.getInt("port", 8765),
             token = prefs.getString("token", "").orEmpty(),
+            name = prefs.getString("name", "").orEmpty(),
+            id = prefs.getString("server_id", "").orEmpty(),
         )
     )
     val settings: StateFlow<ServerSettings> = _settings.asStateFlow()
@@ -239,12 +249,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Se llegó al PC por otra dirección (cambió su IP): se guarda para empezar por ella la próxima vez. */
+    private fun rememberHost(host: String) {
+        if (host.isBlank() || host == _settings.value.host) return
+        prefs.edit().putString("host", host).apply()
+        _settings.value = _settings.value.copy(host = host)
+    }
+
     // MVP: el token se guarda en SharedPreferences. El emparejamiento por QR lo moverá al Keystore.
     fun save(s: ServerSettings) {
         prefs.edit()
             .putString("host", s.host.trim())
             .putInt("port", s.port)
             .putString("token", s.token.trim())
+            .putString("name", s.name)
+            .putString("server_id", s.id)
             .apply()
         _settings.value = s.copy(host = s.host.trim(), token = s.token.trim())
         client.connect(_settings.value)

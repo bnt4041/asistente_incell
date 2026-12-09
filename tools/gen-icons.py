@@ -33,6 +33,12 @@ globe zap send circle-check circle-x eye eye-off pencil save search house calcul
 music camera wifi clock calendar link qr-code power refresh-cw info circle-help upload keyboard terminal store
 package file-code shield-check bot server hard-drive mic-off volume-x subtitles captions pause arrow-right
 arrow-left chevrons-up-down grip scan-line type video video-off hand phone-off users briefcase
+compass file-pen chart-column presentation notebook-pen file-text code-xml message-circle git-branch folder-open
+map lock scissors shuffle panels-top-left minus clipboard clipboard-paste circle-play skip-forward skip-back
+volume-1 alarm-clock layers image bookmark heart star share-2 printer wrench shield battery lightbulb rocket
+gamepad-2 tv headphones film newspaper shopping-cart wallet phone bluetooth plane car coffee book-open
+graduation-cap calendar-days contact credit-card database download-cloud lock-open maximize-2 mouse-pointer-click
+power-off radio sliders-horizontal sticker tag trophy webcam
 """.split()
 
 

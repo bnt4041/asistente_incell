@@ -115,7 +115,7 @@ def main() -> None:
     print(f"Panel:         {panel_url}   (solo desde este equipo)")
     print(f"WebSocket:     ws://{lan_ip()}:{port}/ws   (desarrollo, sin TLS)")
 
-    app = create_app(cfg)
+    app = create_app(cfg, advertise=True)
     server = uvicorn.Server(
         uvicorn.Config(app, host=args.host, port=port, log_level="info", access_log=False)
     )

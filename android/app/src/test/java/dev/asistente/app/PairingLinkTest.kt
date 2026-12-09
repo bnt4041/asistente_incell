@@ -48,6 +48,18 @@ class PairingLinkTest {
     }
 
     @Test
+    fun guardaElNombreYElIdDelPcSiVienenBien() {
+        val s = PairingLink.parse("192.168.0.79", "8765", "tok", "MI-PC", "ab12cd34ef56ab12")
+        assertEquals(ServerSettings("192.168.0.79", 8765, "tok", name = "MI-PC", id = "ab12cd34ef56ab12"), s)
+    }
+
+    @Test
+    fun ignoraNombreEIdMalformadosSinRechazarElEnlace() {
+        val s = PairingLink.parse("192.168.0.79", "8765", "tok", "<x>", "no valido!")
+        assertEquals(ServerSettings("192.168.0.79", 8765, "tok"), s)
+    }
+
+    @Test
     fun rechazaTokensDemasiadoLargos() {
         assertNull(PairingLink.parse("10.0.0.2", "8765", "x".repeat(257)))
     }

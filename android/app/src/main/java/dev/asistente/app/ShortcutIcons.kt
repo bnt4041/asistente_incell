@@ -7,8 +7,20 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.util.LruCache
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,8 +28,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -137,19 +147,38 @@ private fun Drawable.toBitmap(px: Int): Bitmap {
     return bitmap
 }
 
-/** El icono original del atajo y, mientras carga o si no lo tiene, su emoji. */
+/**
+ * Icono del atajo dentro de una «pastilla» de esquinas redondeadas: el logo original sobre fondo claro (para que
+ * se vea tanto en tema oscuro como claro) o, si no lo hay, el icono/emoji en blanco sobre un degradado del color
+ * del atajo. [size] es el lado de la pastilla.
+ */
 @Composable
-fun ShortcutGlyph(sc: ShortcutSpec, loader: IconLoader, size: TextUnit) {
+fun ShortcutBadge(sc: ShortcutSpec, loader: IconLoader, tint: Color, size: Dp) {
     val connection by loader.settings.collectAsState()
     val bitmap by produceState(loader.cached(sc), sc.id, sc.logo, sc.target, sc.kind, sc.value, connection) {
         loader.load(sc)?.let { value = it }
     }
+    val shape = RoundedCornerShape(size * 0.28f)
     val image = bitmap
     if (image != null) {
-        // El logo se ve algo más grande que un emoji del mismo cuerpo de letra.
-        Image(image, contentDescription = null, modifier = Modifier.size((size.value * 1.25f).dp))
+        // Los iconos de apps del móvil ya traen su fondo; los logos del PC (con transparencia) llevan un margen.
+        val ownBackground = sc.target == "phone" && sc.kind == "app"
+        Box(
+            Modifier.size(size).clip(shape).background(Color.White.copy(alpha = 0.95f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                image, contentDescription = null,
+                modifier = Modifier.fillMaxSize().padding(if (ownBackground) 0.dp else size * 0.14f),
+            )
+        }
     } else {
-        // Icono por nombre (Lucide), emoji o, si no hay nada, un icono genérico.
-        Glyph(sc.icon.ifBlank { "app-window" }, size = size)
+        Box(
+            Modifier.size(size).clip(shape)
+                .background(Brush.linearGradient(listOf(lerp(tint, Color.White, 0.18f), lerp(tint, Color.Black, 0.28f)))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Glyph(EmojiIcons.resolve(sc.icon.ifBlank { "app-window" }), tint = Color.White, size = with(LocalDensity.current) { (size * 0.46f).toSp() })
+        }
     }
 }

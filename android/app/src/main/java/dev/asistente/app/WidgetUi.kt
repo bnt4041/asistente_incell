@@ -95,15 +95,15 @@ fun UiNode(node: JSONObject) {
                 node.str("value").orEmpty(),
                 color = if (style == "muted") MutedColor else MaterialTheme.colorScheme.onBackground,
                 fontSize = if (style == "big") 20.sp else TextUnit.Unspecified,
-                fontWeight = if (style == "strong" || style == "big") FontWeight.SemiBold else null,
+                fontWeight = if (style == "strong" || style == "big") FontWeight.ExtraBold else FontWeight.Bold,
             )
         }
 
         "stat" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(node.str("label").orEmpty(), color = MutedColor)
+            Text(node.str("label").orEmpty(), color = MutedColor, fontWeight = FontWeight.Bold)
             Text(
                 listOf(node.str("value"), node.str("unit")).filter { !it.isNullOrBlank() }.joinToString(" "),
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.ExtraBold,
             )
         }
 
@@ -114,10 +114,10 @@ fun UiNode(node: JSONObject) {
             val unit = node.str("unit").orEmpty()
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(node.str("label").orEmpty(), color = MutedColor)
+                    Text(node.str("label").orEmpty(), color = MutedColor, fontWeight = FontWeight.Bold)
                     Text(
                         if (type == "gauge") "${value.toInt()}$unit" else "${value.toInt()}%",
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.ExtraBold,
                     )
                 }
                 LinearProgressIndicator(
@@ -140,9 +140,9 @@ fun UiNode(node: JSONObject) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (tag.isNotBlank()) Glyph(tag, tint = MutedColor, size = 15.sp)
-                        Text(item.str("title").orEmpty(), fontWeight = FontWeight.Medium)
+                        Text(item.str("title").orEmpty(), fontWeight = FontWeight.Bold)
                     }
-                    item.str("subtitle")?.let { Text(it, fontSize = 13.sp, color = MutedColor) }
+                    item.str("subtitle")?.let { Text(it, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MutedColor) }
                 }
             }
         }
@@ -155,7 +155,7 @@ fun UiNode(node: JSONObject) {
         "button" -> UiButton.from(node)?.let { WidgetButton(it) }
 
         else -> {
-            Text("[$type]", color = MutedColor, fontSize = 12.sp)
+            Text("[$type]", color = MutedColor, fontSize = 13.sp)
             node.nodes().forEach { UiNode(it) }
         }
     }
@@ -193,9 +193,9 @@ private fun WidgetButton(button: UiButton) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (isLucide(button.icon)) {
                 LucideIcon(button.icon, size = with(LocalDensity.current) { 15.sp.toDp() }, tint = content)
-                Text(button.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(button.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } else {
-                Text(button.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(button.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -217,7 +217,7 @@ private fun WidgetCard(node: JSONObject) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (card.icon.isNotBlank()) Glyph(card.icon, tint = MaterialTheme.colorScheme.primary, size = 16.sp)
                     Text(
-                        card.title.orEmpty(), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MutedColor,
+                        card.title.orEmpty(), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MutedColor,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
                     if (card.expandable && !inFullscreen) IconTap("maximize", "Pantalla completa") { open = true }
@@ -236,7 +236,7 @@ fun IconTap(icon: String, description: String, onClick: () -> Unit) {
     Box(
         Modifier.size(36.dp).clip(CircleShape).clickable(onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { LucideIcon(icon, tint = MutedColor, size = 18.dp) }
+    ) { LucideIcon(icon, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp) }
 }
 
 /**

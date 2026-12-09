@@ -39,7 +39,7 @@ object PairingQr {
     private fun direct(uri: URI): QrTarget? {
         if (uri.host != "pair" && uri.authority != "pair") return null
         val q = query(uri.rawQuery)
-        return PairingLink.parse(q["host"], q["port"], q["token"])?.let { QrTarget.Direct(it) }
+        return PairingLink.parse(q["host"], q["port"], q["token"], q["name"], q["id"])?.let { QrTarget.Direct(it) }
     }
 
     private fun exchange(uri: URI): QrTarget? {
@@ -55,7 +55,7 @@ object PairingQr {
     /** Respuesta de `/api/pair/<código>`: el host se toma del QR escaneado (el que el móvil alcanzó). */
     fun fromExchange(host: String, body: String): ServerSettings? = try {
         val json = JSONObject(body)
-        PairingLink.parse(host, json.long("port")?.toString(), json.str("token"))
+        PairingLink.parse(host, json.long("port")?.toString(), json.str("token"), json.str("name"), json.str("id"))
     } catch (_: Exception) {
         null
     }

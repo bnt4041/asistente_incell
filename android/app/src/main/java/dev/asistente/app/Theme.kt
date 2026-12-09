@@ -8,11 +8,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Typography
 
@@ -35,10 +33,10 @@ private val DarkScheme = darkColorScheme(
     background = Color.Black,
     surface = Color(0xFF14161C),
     surfaceVariant = Color(0xFF1A1D25),
-    onBackground = Color(0xFFEEF0F6),
-    onSurface = Color(0xFFEEF0F6),
-    onSurfaceVariant = Color(0xFF8E96AB),
-    outline = Color(0xFF252936),
+    onBackground = Color(0xFFF5F7FC),
+    onSurface = Color(0xFFF5F7FC),
+    onSurfaceVariant = Color(0xFFB9C0D2), // textos secundarios: claros para leerse a pleno sol
+    outline = Color(0xFF343A4C),
 )
 
 private val LightScheme = lightColorScheme(
@@ -47,10 +45,10 @@ private val LightScheme = lightColorScheme(
     background = Color(0xFFF3F4FA),
     surface = Color.White,
     surfaceVariant = Color(0xFFF1F3F9),
-    onBackground = Color(0xFF171A26),
-    onSurface = Color(0xFF171A26),
-    onSurfaceVariant = Color(0xFF667089),
-    outline = Color(0xFFE2E5EF),
+    onBackground = Color(0xFF0E1019),
+    onSurface = Color(0xFF0E1019),
+    onSurfaceVariant = Color(0xFF454D63), // contraste ≥ 7:1 sobre blanco
+    outline = Color(0xFFCDD2E1),
 )
 
 @Composable
@@ -79,17 +77,28 @@ fun levelColor(level: String): Color {
     }
 }
 
-/** Manrope (fuente variable con eje de peso): un `Font` por peso para que `FontWeight.X` funcione en todo el texto. */
-@OptIn(ExperimentalTextApi::class)
+/**
+ * Manrope en ficheros estáticos, uno por peso. (La versión variable arrancaba en el peso 200 y en algunos móviles no
+ * se aplicaba el eje de peso: todo salía finísimo y la negrita no se notaba.)
+ */
 val Manrope = FontFamily(
-    listOf(200, 300, 400, 500, 600, 700, 800).map { w ->
-        Font(R.font.manrope, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
-    }
+    Font(R.font.manrope_regular, FontWeight.Normal),
+    Font(R.font.manrope_medium, FontWeight.Medium),
+    Font(R.font.manrope_semibold, FontWeight.SemiBold),
+    Font(R.font.manrope_bold, FontWeight.Bold),
+    Font(R.font.manrope_extrabold, FontWeight.ExtraBold),
 )
 
-/** Tipografía de Material con Manrope en todos los estilos. */
+/** Las letras de Material están pensadas para pantallas grandes: en un móvil se leen mejor un 12 % mayores. */
+const val TEXT_SCALE = 1.12f
+
+/** Tipografía de Material con Manrope en todos los estilos y tamaños algo mayores. */
 val AppTypography: Typography = Typography().let { t ->
-    fun TextStyle.m() = copy(fontFamily = Manrope)
+    fun TextStyle.m() = copy(
+        fontFamily = Manrope,
+        fontSize = fontSize * TEXT_SCALE,
+        lineHeight = lineHeight * TEXT_SCALE,
+    )
     Typography(
         displayLarge = t.displayLarge.m(), displayMedium = t.displayMedium.m(), displaySmall = t.displaySmall.m(),
         headlineLarge = t.headlineLarge.m(), headlineMedium = t.headlineMedium.m(), headlineSmall = t.headlineSmall.m(),

@@ -25,7 +25,18 @@ const val PROTOCOL_VERSION = 1
 /** Si ya hay tanto audio sin enviar (bytes), se descartan tramas nuevas. ~1 MB ≈ 30 s a 16 kHz. */
 private const val MAX_AUDIO_QUEUE = 1_000_000L
 
-data class ServerSettings(val host: String = "", val port: Int = 8765, val token: String = "") {
+/**
+ * Datos de conexión con el PC. `host` es la última dirección que funcionó (normalmente una IP); `name` es el
+ * nombre del equipo y `id` el identificador estable del servidor: con ellos la app sigue encontrando al PC
+ * aunque su IP cambie.
+ */
+data class ServerSettings(
+    val host: String = "",
+    val port: Int = 8765,
+    val token: String = "",
+    val name: String = "",
+    val id: String = "",
+) {
     val isComplete get() = host.isNotBlank() && token.isNotBlank()
 }
 
@@ -49,16 +60,26 @@ class AssistantClient(
     private val appVersion: String,
     private val onSpeak: (String) -> Unit,
     private val onChime: (String) -> Unit = {},
+    /** Busca el PC en la red por su `id` y devuelve su IP actual (cuando la dirección guardada ya no responde). */
+    private val resolver: (suspend (String) -> String?)? = null,
+    /** Avisa de que se llegó al PC por una dirección distinta de la guardada, para guardarla. */
+    private val onHostFound: (String) -> Unit = {},
 ) {
 
     private val http = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS) // una IP obsoleta no debe retener 10 s cada intento
         .build()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private var socket: WebSocket? = null
     private var reconnectJob: Job? = null
     private var settings: ServerSettings? = null
+
+    // Qué dirección probar: la que funcionó (o encontró la búsqueda) va primera; el resto se alterna.
+    @Volatile private var preferred: String? = null
+    @Volatile private var rotation = 0
+    @Volatile private var failures = 0
 
     private val _state = MutableStateFlow(Conn.Disconnected)
     private val _error = MutableStateFlow<String?>(null)
@@ -102,6 +123,9 @@ class AssistantClient(
 
     fun connect(s: ServerSettings) {
         settings = s
+        preferred = null
+        rotation = 0
+        failures = 0
         reconnectJob?.cancel()
         stopMic()
         socket?.close(1000, null)
@@ -116,8 +140,9 @@ class AssistantClient(
     private fun open(s: ServerSettings) {
         _state.value = Conn.Connecting
         _error.value = null
-        val request = Request.Builder().url("ws://${s.host}:${s.port}/ws").build()
-        socket = http.newWebSocket(request, Listener(s))
+        val host = HostPlan.pick(s, rotation, preferred)
+        val request = Request.Builder().url("ws://$host:${s.port}/ws").build()
+        socket = http.newWebSocket(request, Listener(s, host))
     }
 
     fun answer(notice: Notice, action: NoticeAction) {
@@ -152,11 +177,23 @@ class AssistantClient(
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             delay(3_000)
+            if (settings != s) return@launch
+            failures++
+            rotation++
+            // Tras varios fallos seguidos (y luego cada tres) se busca el PC por la red por si ha cambiado de IP.
+            val lookup = resolver
+            if (lookup != null && s.id.isNotBlank() && failures >= 2 && failures % 3 == 2) {
+                val ip = runCatching { lookup(s.id) }.getOrNull()
+                if (!ip.isNullOrBlank()) {
+                    preferred = ip
+                    rotation = 0
+                }
+            }
             if (settings == s) open(s)
         }
     }
 
-    private inner class Listener(private val s: ServerSettings) : WebSocketListener() {
+    private inner class Listener(private val s: ServerSettings, private val host: String) : WebSocketListener() {
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
             val hello = JSONObject()
@@ -186,7 +223,13 @@ class AssistantClient(
                             WidgetInfo(it.optString("id"), it.optString("title"), it.optString("size", "m"))
                         }
                     }
-                    if (msg.optString("t") == "welcome") _state.value = Conn.Connected
+                    if (msg.optString("t") == "welcome") {
+                        failures = 0
+                        preferred = host // la próxima vez se empieza por la que ha funcionado
+                        rotation = 0
+                        if (host != s.host) onHostFound(host)
+                        _state.value = Conn.Connected
+                    }
                 }
 
                 "layout" -> LayoutParser.parse(msg)?.let { _layout.value = it }

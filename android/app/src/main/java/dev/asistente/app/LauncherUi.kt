@@ -1,6 +1,7 @@
 package dev.asistente.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,15 +22,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -79,7 +87,7 @@ fun LauncherPager(
                 }
             }
             grid.pages.getOrNull(pagerState.currentPage)?.let {
-                Text(it.title, fontSize = 12.sp, color = MutedColor, modifier = Modifier.padding(start = 8.dp))
+                Text(it.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MutedColor, modifier = Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -123,7 +131,7 @@ private fun WidgetTile(tile: TileSpec, widgets: List<WidgetInfo>, uis: Map<Strin
                 else -> Text(
                     if (active) "Sin datos todavía" else "Widget desactivado",
                     color = MutedColor,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     modifier = Modifier.padding(8.dp),
                 )
             }
@@ -140,26 +148,62 @@ private fun ShortcutTile(
     modifier: Modifier,
 ) {
     val tint = if (sc.color.isBlank()) MaterialTheme.colorScheme.primary else parseTint(sc.color)
-    val shape = RoundedCornerShape(14.dp)
-    // El icono crece con el tamaño de la casilla.
-    val iconSize = (22 + 8 * (minOf(tile.w, tile.h) - 1)).coerceAtMost(56).sp
-    Column(
+    val shape = RoundedCornerShape(18.dp)
+    // Fondo con un degradado suave del color del atajo y un borde fino del mismo color.
+    val top = lerp(CardColor, tint, 0.30f)
+    val bottom = lerp(CardColor, tint, 0.10f)
+    BoxWithConstraints(
         modifier
             .clip(shape)
-            .background(lerp(CardColor, tint, 0.20f))
-            .clickable { onClick(sc) }
-            .padding(4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .background(Brush.verticalGradient(listOf(top, bottom)))
+            .border(1.dp, tint.copy(alpha = 0.35f), shape)
+            .clickable { onClick(sc) },
     ) {
-        ShortcutGlyph(sc, icons, iconSize)
-        Text(
-            sc.label,
-            fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        // Primero se reserva el hueco del nombre (2 líneas si la casilla es alta, 1 si es baja) y el icono se
+        // adapta a lo que sobra: así el nombre siempre se ve.
+        val lines = tileLabelLines(maxHeight)
+        val pad = if (lines == 1) 3.dp else 6.dp
+        val badge = tileBadgeSize(maxWidth, maxHeight, lines)
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = pad),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            ShortcutBadge(sc, icons, tint, badge)
+            FitLabel(sc.label, lines, Modifier.padding(top = 2.dp).fillMaxWidth())
+        }
     }
+}
+
+/** Nombre del atajo: negrita, hasta 2 líneas y, si aun así no cabe, se reduce la letra en vez de cortarla. */
+@Composable
+private fun FitLabel(text: String, lines: Int, modifier: Modifier = Modifier) {
+    val max = if (lines == 1) LABEL_MAX_ONE_LINE_SP else LABEL_MAX_SP
+    var size by remember(text, lines) { mutableFloatStateOf(max) }
+    Text(
+        text,
+        modifier = modifier,
+        fontSize = size.sp,
+        lineHeight = (size * 1.1f).sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = lines,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+        onTextLayout = { if (it.hasVisualOverflow && size > LABEL_MIN_SP) size = (size - 1f).coerceAtLeast(LABEL_MIN_SP) },
+    )
+}
+
+private const val LABEL_MAX_SP = 14f
+private const val LABEL_MAX_ONE_LINE_SP = 12f
+private const val LABEL_MIN_SP = 9f
+
+/** Líneas del nombre según la altura de la casilla: con poco alto, una sola. */
+internal fun tileLabelLines(height: Dp): Int = if (height < 72.dp) 1 else 2
+
+/** Lado de la insignia: lo que queda tras el nombre, sin pasar del ancho (62 %) ni de 68 dp, y nunca menos de 20 dp. */
+internal fun tileBadgeSize(width: Dp, height: Dp, lines: Int): Dp {
+    val label = if (lines == 1) 16.dp else 32.dp
+    val pad = if (lines == 1) 8.dp else 14.dp
+    val byHeight = height - label - pad
+    return minOf(byHeight, width * 0.62f, 68.dp).coerceAtLeast(20.dp)
 }

@@ -1,5 +1,5 @@
 // Pestaña «Atajos»: crear, editar y probar atajos, y añadir los predefinidos.
-import { h, api, iconEl } from "./common.js";
+import { h, api, iconEl, glyph } from "./common.js";
 
 const KINDS = {
   pc: [
@@ -98,7 +98,7 @@ export function initShortcuts(root) {
   // --- formulario ---------------------------------------------------------------------------
   const f = {
     label: h("input", { type: "text", maxlength: "40", placeholder: "Nombre", "aria-label": "Nombre" }),
-    icon: h("input", { type: "text", maxlength: "8", placeholder: "🌐", class: "icon-input", "aria-label": "Icono (emoji)" }),
+    icon: h("input", { type: "text", maxlength: "32", placeholder: "globe, 🌐…", class: "icon-input", title: "Nombre de un icono (globe, mail, monitor, scissors…) o un emoji", "aria-label": "Icono (nombre o emoji)" }),
     useColor: h("input", { type: "checkbox", "aria-label": "Usar color" }),
     color: h("input", { type: "color", value: "#8ab4f8", "aria-label": "Color" }),
     target: h("select", { "aria-label": "Destino" },
@@ -242,7 +242,7 @@ export function initShortcuts(root) {
                 addBtn.textContent = state.selected.size ? `Añadir ${state.selected.size} seleccionados` : "Añadir seleccionados";
               });
               return h("label", { class: `chip${disabled ? " off" : ""}`, title: e.added ? "Ya añadido" : e.available ? e.label : "No encontrada en este PC" },
-                input, `${e.icon} ${e.label}`, e.added ? " ✓" : "");
+                input, glyph(e.icon), ` ${e.label}`, e.added ? " ✓" : "");
             }),
           ),
         ),

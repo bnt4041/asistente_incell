@@ -33,6 +33,8 @@ class Config:
     port: int = DEFAULT_PORT
     # Token que presenta la app al conectar (sustituido por emparejamiento QR más adelante).
     token: str = field(default_factory=lambda: secrets.token_urlsafe(24))
+    # Identificador estable de este servidor: el móvil lo usa para reconocerlo en la red si cambia su IP.
+    server_id: str = field(default_factory=lambda: secrets.token_hex(8))
     # Secreto que presenta el script de hooks de Claude al endpoint local.
     hook_secret: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     # Lectura en voz alta de los avisos (el móvil o la vista previa la ejecutan).
@@ -75,6 +77,7 @@ def load_config(path: Path | None = None) -> Config:
         return Config(
             port=int(data.get("port", defaults.port)),
             token=data.get("token") or defaults.token,
+            server_id=data.get("server_id") or defaults.server_id,
             hook_secret=data.get("hook_secret") or defaults.hook_secret,
             speak=bool(data.get("speak", defaults.speak)),
             glow=bool(data.get("glow", defaults.glow)),

@@ -5,6 +5,7 @@ from asistente.pairing import (
     MAX_FAILS,
     PairingStore,
     pair_link,
+    pc_name,
     render_pair_page,
     safe_host,
 )
@@ -68,6 +69,21 @@ def test_safe_host():
 def test_pair_link_codifica_los_parametros():
     link = pair_link("10.0.0.2", 8765, "a b&c=d")
     assert link == "asistente://pair?host=10.0.0.2&port=8765&token=a+b%26c%3Dd"
+
+
+def test_pair_link_incluye_nombre_e_id_si_los_hay():
+    link = pair_link("10.0.0.2", 8765, "tok", "MI-PC", "ab12cd34")
+    assert link == "asistente://pair?host=10.0.0.2&port=8765&token=tok&name=MI-PC&id=ab12cd34"
+    assert "name" not in pair_link("10.0.0.2", 8765, "tok")  # los datos nuevos son opcionales
+
+
+def test_pc_name_es_un_nombre_de_host_valido(monkeypatch):
+    import socket
+
+    monkeypatch.setattr(socket, "gethostname", lambda: "MI-PC")
+    assert pc_name() == "MI-PC"
+    monkeypatch.setattr(socket, "gethostname", lambda: 'raro"><x>')
+    assert pc_name() == ""  # nada que no sea un nombre de red normal llega al enlace
 
 
 def test_la_pagina_escapa_el_enlace():
@@ -219,7 +235,10 @@ def test_canje_del_codigo_entrega_los_datos_de_conexion(cfg, settings_file):
         code, _ = phone.app.state.pairing.create()
         r = phone.get(f"/api/pair/{code}")
     assert r.status_code == 200
-    assert r.json() == {"host": "127.0.0.1", "port": 8765, "token": "tok"}
+    body = r.json()
+    assert (body["host"], body["port"], body["token"]) == ("127.0.0.1", 8765, "tok")
+    assert body["id"] == cfg.server_id and len(body["id"]) >= 8  # con el nombre del equipo, para reconectar si cambia la IP
+    assert body["name"] == pc_name()
     assert r.headers["cache-control"] == "no-store"
 
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import html
 import re
 import secrets
+import socket
 import time
 from collections import deque
 from collections.abc import Callable
@@ -67,8 +68,19 @@ def safe_host(host_header: str, fallback: str) -> str:
     return host if _HOST_RE.match(host) else fallback
 
 
-def pair_link(host: str, port: int, token: str) -> str:
-    return "asistente://pair?" + urlencode({"host": host, "port": port, "token": token})
+def pc_name() -> str:
+    """Nombre de este equipo en la red (el que el móvil puede usar en lugar de la IP), o vacío si no es válido."""
+    name = socket.gethostname().strip().rstrip(".")
+    return name if _HOST_RE.match(name) else ""
+
+
+def pair_link(host: str, port: int, token: str, name: str = "", server_id: str = "") -> str:
+    query: dict[str, object] = {"host": host, "port": port, "token": token}
+    if name:
+        query["name"] = name  # permite reconectar por nombre si la IP cambia
+    if server_id:
+        query["id"] = server_id  # y reconocer este servidor si hay que buscarlo por la red
+    return "asistente://pair?" + urlencode(query)
 
 
 def render_pair_page(*, link: str, apk_mb: float | None) -> str:

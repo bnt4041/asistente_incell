@@ -19,10 +19,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -53,6 +56,7 @@ import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,6 +75,7 @@ fun App(vm: MainViewModel) {
     val context = LocalContext.current
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
+    val dark = isDark(themeMode)
     val settings by vm.settings.collectAsStateWithLifecycle()
     val pending by vm.pendingPairing.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
@@ -160,7 +165,10 @@ fun App(vm: MainViewModel) {
         AlertDialog(
             onDismissRequest = vm::dismissPairing,
             title = { Text("Vincular con este PC") },
-            text = { Text("La app se conectará a ${p.host}:${p.port}. Confirma solo si es tu ordenador.") },
+            text = {
+                val who = if (p.name.isNotBlank()) "${p.name} (${p.host}:${p.port})" else "${p.host}:${p.port}"
+                Text("La app se conectará a $who. Confirma solo si es tu ordenador.")
+            },
             confirmButton = { TextButton(onClick = vm::confirmPairing) { Text("Vincular") } },
             dismissButton = { TextButton(onClick = vm::dismissPairing) { Text("Cancelar") } },
         )
@@ -203,14 +211,17 @@ fun App(vm: MainViewModel) {
             // El aviso se ve sobre el contenido difuminado (Android 12+; antes, solo un velo más oscuro).
             .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            // Barra de estado, botones (si se muestran un momento) y muesca de la cámara.
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
             .padding(horizontal = 16.dp, vertical = if (landscape) 6.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (landscape) 6.dp else 12.dp),
     ) {
         StatusBar(
             conn,
             error,
+            target = settings.name.ifBlank { settings.host },
+            dark = dark,
+            onToggleTheme = { vm.setThemeMode(if (dark) ThemeMode.Light else ThemeMode.Dark) },
             micActive = micActive,
             updateAvailable = update is UpdateState.Available || update is UpdateState.Downloading ||
                 update is UpdateState.NeedsPermission,
@@ -276,6 +287,9 @@ fun App(vm: MainViewModel) {
 private fun StatusBar(
     conn: Conn,
     error: String?,
+    target: String,
+    dark: Boolean,
+    onToggleTheme: () -> Unit,
     micActive: Boolean,
     updateAvailable: Boolean,
     onUpdate: () -> Unit,
@@ -292,14 +306,18 @@ private fun StatusBar(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = 12.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Una sola línea compacta: punto de estado, estado y nombre del PC (el error, si lo hay, va recortado).
         Box(Modifier.size(10.dp).background(color, CircleShape))
-        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(label, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+            Text(
+                if (conn == Conn.Connected && target.isNotBlank()) "$label · $target" else label,
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             if (conn != Conn.Connected && !error.isNullOrBlank()) {
-                Text(error, fontSize = 12.sp, color = MutedColor)
+                Text(error, fontSize = 12.sp, color = MutedColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         // Indicador siempre visible mientras el micrófono del móvil está en uso.
@@ -319,6 +337,7 @@ private fun StatusBar(
                 Text("Actualizar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 5.dp))
             }
         }
+        IconTap(if (dark) "sun" else "moon", if (dark) "Cambiar a tema claro" else "Cambiar a tema oscuro", onToggleTheme)
         IconTap("settings", "Ajustes", onSettings)
     }
 }
@@ -340,25 +359,39 @@ private fun SettingsDialog(
     var host by remember { mutableStateOf(initial.host) }
     var port by remember { mutableStateOf(initial.port.toString()) }
     var token by remember { mutableStateOf(initial.token) }
+    // Con la conexión ya hecha los datos manuales van plegados: el diálogo es solo un resumen y el QR.
+    var manual by remember { mutableStateOf(!initial.isComplete) }
 
     AlertDialog(
         onDismissRequest = { if (canDismiss) onDismiss() },
-        title = { Text("Conectar con el PC") },
+        title = { Text("Conexión con el PC") },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                if (initial.isComplete) {
+                    val who = initial.name.ifBlank { initial.host }
+                    Text(
+                        if (initial.name.isNotBlank()) "$who · ${initial.host}:${initial.port}" else "$who:${initial.port}",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        if (initial.id.isNotBlank()) "Si cambia la IP del PC, la app lo encuentra sola por su nombre."
+                        else "Vuelve a escanear el QR para que la app siga al PC si cambia su IP.",
+                        fontSize = 13.sp, color = MutedColor,
+                    )
+                }
                 Button(onClick = onScan, modifier = Modifier.fillMaxWidth()) { IconLabel("qr-code", "Escanear QR del PC") }
-                Text(
-                    "Abre el panel del PC (Vincular el móvil) y apunta al QR. O escribe los datos a mano:",
-                    fontSize = 12.sp,
-                    color = MutedColor,
-                )
-                OutlinedTextField(host, { host = it }, label = { Text("IP del PC") }, singleLine = true)
-                OutlinedTextField(port, { port = it.filter(Char::isDigit) }, label = { Text("Puerto") }, singleLine = true)
-                OutlinedTextField(token, { token = it }, label = { Text("Token") }, singleLine = true)
-                Text("Tema", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
+                TextButton(onClick = { manual = !manual }) {
+                    IconLabel("chevrons-up-down", if (manual) "Ocultar los datos a mano" else "Escribir los datos a mano", size = 14.sp)
+                }
+                if (manual) {
+                    OutlinedTextField(host, { host = it.trim() }, label = { Text("Nombre o IP del PC") }, singleLine = true)
+                    OutlinedTextField(port, { port = it.filter(Char::isDigit) }, label = { Text("Puerto") }, singleLine = true)
+                    OutlinedTextField(token, { token = it }, label = { Text("Token") }, singleLine = true)
+                }
+                Text("Tema", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
@@ -369,7 +402,7 @@ private fun SettingsDialog(
                         )
                     }
                 }
-                Text("Versión", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
+                Text("Versión", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
                 val status = when (update) {
                     UpdateState.Checking -> "Buscando en el PC…"
                     UpdateState.UpToDate -> "Estás al día."
@@ -390,7 +423,16 @@ private fun SettingsDialog(
         confirmButton = {
             TextButton(
                 enabled = host.isNotBlank() && token.isNotBlank() && port.isNotBlank(),
-                onClick = { onSave(ServerSettings(host, port.toIntOrNull() ?: 8765, token)) },
+                onClick = {
+                    // Si se cambia el equipo a mano, el nombre y el id del anterior ya no valen.
+                    val same = host.trim() == initial.host
+                    onSave(
+                        ServerSettings(
+                            host, port.toIntOrNull() ?: 8765, token,
+                            name = if (same) initial.name else "", id = if (same) initial.id else "",
+                        )
+                    )
+                },
             ) { Text("Conectar") }
         },
         dismissButton = {

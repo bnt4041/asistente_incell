@@ -14,6 +14,7 @@ dependencies = [
     "psutil>=6",
     "platformdirs>=4",
     "segno>=1.6",
+    "zeroconf>=0.132",
 ]
 
 [project.optional-dependencies]
