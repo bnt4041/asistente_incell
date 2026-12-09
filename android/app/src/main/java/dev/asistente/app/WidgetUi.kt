@@ -1,5 +1,7 @@
 package dev.asistente.app
 
+import android.os.Build
+import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,10 +11,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -46,7 +50,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.unit.TextUnit
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
@@ -60,8 +68,11 @@ val LocalWidgetAction = compositionLocalOf<(String, String, JSONObject?) -> Unit
 /** `true` dentro de la vista de pantalla completa de un widget (no se ofrece expandir otra vez). */
 val LocalExpanded = compositionLocalOf { false }
 
-/** Cuánto crece el texto en la vista de pantalla completa. */
-private const val EXPANDED_TEXT_SCALE = 1.5f
+/**
+ * Cuánto crece el texto en la vista de pantalla completa: hasta ×1,5 en pantallas anchas, pero en un móvil
+ * estrecho (vertical) menos, para que filas de botones como Micro/Cámara/Mano/Colgar no se corten.
+ */
+fun expandedTextScale(screenWidthDp: Int): Float = (screenWidthDp / 360f * 1.2f).coerceIn(1.15f, 1.5f)
 
 /** Pinta un widget indicando de qué plugin es (para que sus botones le lleguen a él). */
 @Composable
@@ -243,6 +254,27 @@ private fun FullscreenWidget(card: UiCard, node: JSONObject, onClose: () -> Unit
             view.keepScreenOn = true
             onDispose { view.keepScreenOn = false }
         }
+        // Pantalla de verdad completa: la ventana del diálogo ocupa todo (también bajo la cámara frontal) y
+        // oculta las barras del sistema; se recuperan con un gesto desde el borde y se vuelven a ocultar solas.
+        DisposableEffect(view) {
+            val window = (view.parent as? DialogWindowProvider)?.window
+            if (window != null) {
+                window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    window.attributes = window.attributes.also {
+                        it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                }
+                WindowCompat.getInsetsController(window, view).apply {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+            onDispose {
+                window?.let { WindowCompat.getInsetsController(it, view).show(WindowInsetsCompat.Type.systemBars()) }
+            }
+        }
         // Mientras la vista grande está abierta (p. ej. el Traductor) no se pasa al reloj de reposo.
         DisposableEffect(Unit) {
             ScreenBusy.enter()
@@ -251,11 +283,12 @@ private fun FullscreenWidget(card: UiCard, node: JSONObject, onClose: () -> Unit
         val density = LocalDensity.current
         CompositionLocalProvider(
             LocalExpanded provides true,
-            LocalDensity provides Density(density.density, density.fontScale * EXPANDED_TEXT_SCALE),
+            LocalDensity provides Density(density.density, density.fontScale * expandedTextScale(LocalConfiguration.current.screenWidthDp)),
         ) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Column(
-                    Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
+                    // `safeDrawing`: con las barras ocultas solo deja libre la cámara frontal; si se asoman, también ellas.
+                    Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
