@@ -4,6 +4,9 @@ import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
@@ -244,7 +247,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_update.value !is UpdateState.Downloading) _update.value = UpdateState.Idle
     }
 
+    // Cambios de red: sin Wi-Fi se pasa al puente al instante y, al volver, a la red local.
+    private val netCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            client.networkChanged(
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            )
+        }
+
+        override fun onLost(network: Network) = client.networkChanged(false)
+    }
+
     init {
+        runCatching {
+            app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(netCallback)
+        }
         client.onMicCommand = ::onMicCommand
         tts = TextToSpeech(app) { status ->
             if (status == TextToSpeech.SUCCESS) {
@@ -289,6 +307,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        runCatching { getApplication<Application>().getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netCallback) }
         mic.stop()
         client.close()
         tts?.shutdown()

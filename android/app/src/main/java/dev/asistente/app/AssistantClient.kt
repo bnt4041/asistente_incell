@@ -84,6 +84,7 @@ class AssistantClient(
     @Volatile private var preferred: String? = null
     @Volatile private var rotation = 0
     @Volatile private var failures = 0
+    @Volatile private var forceBridge = false // sin Wi-Fi/Ethernet: el PC solo se alcanza por el puente
 
     private val _state = MutableStateFlow(Conn.Disconnected)
     private val _error = MutableStateFlow<String?>(null)
@@ -154,11 +155,43 @@ class AssistantClient(
     private fun open(s: ServerSettings) {
         _state.value = Conn.Connecting
         _error.value = null
-        val host = HostPlan.pick(s, rotation, preferred)
+        val host = nextHost(s)
         val request = Request.Builder().url(Endpoint.wsUrl(s, host))
             .apply { if (Endpoint.isBridge(host)) header(Endpoint.KEY_HEADER, s.bridgeKey.trim()) }
             .build()
         socket = http.newWebSocket(request, Listener(s, host))
+    }
+
+    /**
+     * Destino del próximo intento. Con puente configurado, tras un fallo local se salta al puente enseguida
+     * (en vez de agotar IP, nombre y `.local`); cada tres fallos se vuelve a probar la red local.
+     */
+    private fun nextHost(s: ServerSettings): String {
+        if (forceBridge && s.hasBridge) return Endpoint.BRIDGE
+        if (s.hasBridge && failures >= 1 && failures % 3 != 0) return Endpoint.BRIDGE
+        val lan = HostPlan.pick(s, rotation, preferred)
+        // La rotación no debe caer en el puente por su cuenta: eso lo decide la regla de arriba.
+        return if (Endpoint.isBridge(lan) && HostPlan.candidates(s).size > 1) HostPlan.pick(s, 0, preferred) else lan
+    }
+
+    /**
+     * La red del móvil ha cambiado (`lan` = Wi-Fi o Ethernet). Sin red local se va directo al puente sin esperar a
+     * que caduque el socket viejo; al volver a una red local se reconecta por ella.
+     */
+    fun networkChanged(lan: Boolean) {
+        val s = settings ?: return
+        if (!s.isComplete) return
+        val bridgeNow = _viaBridge.value
+        val connected = _state.value == Conn.Connected
+        forceBridge = !lan
+        if (connected && lan != bridgeNow) return // ya va por la vía adecuada
+        reconnectJob?.cancel()
+        socket?.cancel()
+        socket = null
+        stopMic()
+        failures = 0
+        rotation = 0
+        open(s)
     }
 
     fun answer(notice: Notice, action: NoticeAction) {
@@ -192,7 +225,7 @@ class AssistantClient(
     private fun scheduleReconnect(s: ServerSettings) {
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
-            delay(3_000)
+            delay(if (s.hasBridge && failures >= 0) 1_000 else 3_000)
             if (settings != s) return@launch
             failures++
             rotation++
