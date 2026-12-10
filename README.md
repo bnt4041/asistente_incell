@@ -114,3 +114,7 @@ Si el Wi-Fi del móvil es malo, el PC y el móvil pueden verse a través de un r
 ## Compilar el exe desde Linux
 
 `tools/build-exe-wine.sh` compila el exe con PyInstaller bajo Wine (imagen `tobix/pywine`). Es una compilación cruzada: prueba el resultado en un Windows real.
+
+## Licencia
+
+Apache License 2.0 (ver `LICENSE`).

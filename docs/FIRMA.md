@@ -11,7 +11,7 @@ código abierto. Certificado emitido por SignPath Foundation; firma realizada po
 - Privacidad: ver <https://dash.pirueta.online/privacidad>.
 
 ## Alta (una vez, la hace la persona titular)
-1. Publicar una licencia de código abierto aprobada por la OSI en el repositorio (p. ej. Apache-2.0 en `LICENSE`).
+1. Licencia de código abierto aprobada por la OSI: hecho (Apache-2.0, fichero `LICENSE`).
 2. Solicitar el alta en <https://signpath.org/apply> con la URL del repositorio.
 3. Con el proyecto aprobado, en SignPath crear: proyecto `asistente_incell`, política `release-signing` y asociar el
    repositorio de GitHub (instalar la app «SignPath» en el repo).
