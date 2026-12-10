@@ -21,6 +21,7 @@ from .admin import build_admin_router, lan_ip, mount_panel
 from .ai import AIService
 from .apk import apk_info, find_apk, update_info
 from .apps import AppsCache
+from .bridge import BridgeClient
 from .discovery import Advertiser
 from .appsys.catalog import DEFAULT_INDEX_URL, RemoteCatalog
 from .appsys.manager import AppManager
@@ -42,6 +43,7 @@ from .security import require_local
 from .shortcuts import Runner, ShortcutStore, public_view
 
 HELLO_TIMEOUT = 5.0
+BRIDGE_KEY = "bridge-key"  # nombre en el almacén de secretos
 
 # La página pública de vinculación solo carga su propia hoja de estilos.
 # Windows no siempre conoce el tipo de las fuentes web: sin esto se servirían como binario genérico.
@@ -68,10 +70,20 @@ def create_app(
     apps_data_dir: Path | None = None,
     claude_usage: ClaudeUsage | None = None,
     advertise: bool = False,
+    bridge: BridgeClient | None = None,
 ) -> FastAPI:
     hub = Hub(speak=config.speak)
     hub.apply_config(config)
     pairing_store = PairingStore()
+    secrets = default_store(config.path.parent if config.path else data_dir())
+    bridge_client = bridge or BridgeClient(
+        lambda: (config.bridge_enabled, config.bridge_url, secrets.get(BRIDGE_KEY) or ""), lambda: config.port
+    )
+
+    def bridge_params() -> tuple[str, str]:
+        """(dirección, clave) del puente si está activo; el móvil los recibe al vincularse."""
+        key = secrets.get(BRIDGE_KEY) or ""
+        return (config.bridge_url, key) if config.bridge_enabled and config.bridge_url and key else ("", "")
 
     def apk_provider() -> Path | None:
         candidate = apk_file if apk_file is not None else find_apk()
@@ -129,9 +141,11 @@ def create_app(
                 await asyncio.sleep(30)
 
         usage_task = asyncio.create_task(watch_claude_usage(), name="claude-usage")
+        await bridge_client.start()
         try:
             yield
         finally:
+            await bridge_client.stop()
             usage_task.cancel()
             if advertiser is not None:
                 await advertiser.stop()
@@ -141,6 +155,7 @@ def create_app(
     app = FastAPI(title="asistente", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.hub = hub
     app.state.pairing = pairing_store
+    app.state.bridge = bridge_client
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
@@ -181,10 +196,13 @@ def create_app(
         if not pairing_store.validate(code):
             return JSONResponse({"error": "código no válido o caducado"}, status_code=404, headers=headers)
         host = safe_host(request.headers.get("host", ""), lan_ip())
-        return JSONResponse(
-            {"host": host, "port": config.port, "token": config.token, "name": pc_name(), "id": config.server_id},
-            headers=headers,
-        )
+        data: dict[str, Any] = {
+            "host": host, "port": config.port, "token": config.token, "name": pc_name(), "id": config.server_id,
+        }
+        bridge_url, bridge_key = bridge_params()
+        if bridge_url:
+            data["bridge"], data["bk"] = bridge_url, bridge_key
+        return JSONResponse(data, headers=headers)
 
     @app.get("/pair/{code}", response_class=HTMLResponse)
     async def pair_page(code: str, request: Request) -> HTMLResponse:
@@ -201,7 +219,7 @@ def create_app(
                 headers=PAIR_PAGE_HEADERS,
             )
         host = safe_host(request.headers.get("host", ""), lan_ip())
-        link = pair_link(host, config.port, config.token, pc_name(), config.server_id)
+        link = pair_link(host, config.port, config.token, pc_name(), config.server_id, *bridge_params())
         apk = apk_provider()
         size = apk_info(apk).get("size_mb") if apk else None
         return HTMLResponse(render_pair_page(link=link, apk_mb=size), headers=PAIR_PAGE_HEADERS)
@@ -308,6 +326,8 @@ def create_app(
             stt_service=stt_service,
             remote_catalog=remote_catalog,
             claude_usage=claude_usage,
+            bridge=bridge_client,
+            secrets=secrets,
         )
     )
     mount_panel(app)

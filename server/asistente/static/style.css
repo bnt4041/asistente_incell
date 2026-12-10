@@ -459,3 +459,9 @@ html, body, button, input, select, textarea { font-family: var(--font); }
 .pbtn .icon { width: 1.05em; height: 1.05em; }
 
 h3.sub { margin: 18px 0 6px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+
+/* Puente por internet */
+#bridge-form { display: grid; gap: 10px; margin: 10px 0; }
+#bridge-form label { display: grid; gap: 4px; }
+#bridge-form input[type="url"], #bridge-form input[type="password"] { width: 100%; }
+#bridge-form .switch { display: flex; align-items: center; gap: 8px; }

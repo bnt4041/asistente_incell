@@ -43,6 +43,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             token = prefs.getString("token", "").orEmpty(),
             name = prefs.getString("name", "").orEmpty(),
             id = prefs.getString("server_id", "").orEmpty(),
+            bridgeUrl = prefs.getString("bridge_url", "").orEmpty(),
+            bridgeKey = prefs.getString("bridge_key", "").orEmpty(),
         )
     )
     val settings: StateFlow<ServerSettings> = _settings.asStateFlow()
@@ -109,7 +111,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Iconos originales de los atajos (apps del móvil y logos que extrae el PC). */
-    val icons = IconLoader(app, settings)
+    val icons = IconLoader(app, settings) { client.activeHost }
 
     private val _themeMode = MutableStateFlow(ThemeMode.fromKey(prefs.getString("theme", null)))
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
@@ -129,6 +131,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             uri.getQueryParameter("host"),
             uri.getQueryParameter("port"),
             uri.getQueryParameter("token"),
+            uri.getQueryParameter("name"),
+            uri.getQueryParameter("id"),
+            uri.getQueryParameter("bridge"),
+            uri.getQueryParameter("bk"),
         )
     }
 
@@ -169,6 +175,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val installedVersion: Pair<Long, String> get() = pc.installed()
 
+    /** Cómo se llega al PC ahora mismo (red local o puente), para las peticiones HTTP sueltas. */
+    private fun via(s: ServerSettings) = Endpoint.viaFor(s, client.activeHost)
+
     /**
      * Pregunta al PC si ofrece una versión más nueva. `silent`: comprobación automática (no
      * molesta si falla ni repite antes de 30 minutos).
@@ -182,7 +191,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!silent) _update.value = UpdateState.Checking
         updateJob = viewModelScope.launch {
             try {
-                val offered = pc.latest(s)
+                val offered = pc.latest(s, via(s))
                 _update.value = when {
                     offered != null && AppUpdate.isNewer(installedVersion.first, offered) -> UpdateState.Available(offered)
                     else -> if (silent) UpdateState.Idle else UpdateState.UpToDate
@@ -199,7 +208,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         updateJob = viewModelScope.launch {
             _update.value = UpdateState.Downloading(offered, 0)
             try {
-                val file = pc.download(s, offered) { done, _ ->
+                val file = pc.download(s, offered, via(s)) { done, _ ->
                     _update.value = UpdateState.Downloading(offered, done)
                 }
                 _update.value = when (pc.install(file)) {
@@ -264,8 +273,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .putString("token", s.token.trim())
             .putString("name", s.name)
             .putString("server_id", s.id)
+            .putString("bridge_url", s.bridgeUrl.trim())
+            .putString("bridge_key", s.bridgeKey.trim())
             .apply()
-        _settings.value = s.copy(host = s.host.trim(), token = s.token.trim())
+        _settings.value = s.copy(host = s.host.trim(), token = s.token.trim(), bridgeUrl = s.bridgeUrl.trim(), bridgeKey = s.bridgeKey.trim())
         client.connect(_settings.value)
         lastCheck = 0L
         checkForUpdate(silent = true)

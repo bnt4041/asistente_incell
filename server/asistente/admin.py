@@ -30,8 +30,9 @@ from .config import Config, config_path, data_dir, save_config
 from .hub import Hub
 from .icons import IconService, logo_version
 from .layout import LayoutError, LayoutStore, auto_landscape, normalize_layout, prune
+from .bridge import BridgeClient, clean_key, clean_url
 from .pairing import PairingStore
-from .secrets_store import default_store
+from .secrets_store import SecretStore, default_store
 from .security import require_admin, require_local
 from .shortcuts import Runner, ShortcutError, ShortcutStore, catalog
 
@@ -102,6 +103,12 @@ class AIKeyIn(BaseModel):
     api_key: str
 
 
+class BridgeIn(BaseModel):
+    enabled: bool
+    url: str = ""
+    key: str | None = None  # solo si se cambia; nunca se devuelve
+
+
 def build_admin_router(
     hub: Hub,
     config: Config,
@@ -119,6 +126,8 @@ def build_admin_router(
     stt_service: SttService | None = None,
     remote_catalog: RemoteCatalog | None = None,
     claude_usage: ClaudeUsage | None = None,
+    bridge: BridgeClient | None = None,
+    secrets: SecretStore | None = None,
 ) -> APIRouter:
     ai_service = ai_service or AIService(default_store(config.path.parent if config.path else data_dir()))
     icon_service = icon_service or IconService()
@@ -145,6 +154,50 @@ def build_admin_router(
     def claude_info() -> dict[str, Any]:
         return {**usage.cached(), "statusline": claude_settings.statusline_status(settings_file, statusline_command())}
 
+    bridge_secrets = secrets or default_store(config.path.parent if config.path else data_dir())
+
+    def bridge_info() -> dict[str, Any]:
+        live = bridge.status() if bridge else {"state": "off", "detail": "", "sessions": 0}
+        return {
+            "enabled": config.bridge_enabled,
+            "url": config.bridge_url,
+            "has_key": bool(bridge_secrets.get("bridge-key")),
+            **live,
+        }
+
+    @router.get("/bridge")
+    async def get_bridge() -> dict[str, Any]:
+        return bridge_info()
+
+    @router.put("/bridge")
+    async def put_bridge(body: BridgeIn) -> dict[str, Any]:
+        """Activa o cambia el puente. La clave va al almacén de secretos y no se devuelve nunca."""
+        url = clean_url(body.url) if body.url.strip() else (config.bridge_url or None)
+        if body.enabled and not url:
+            raise HTTPException(status_code=422, detail="La dirección debe ser https://dominio (sin ruta).")
+        if body.key is not None and body.key.strip():
+            key = clean_key(body.key)
+            if key is None:
+                raise HTTPException(status_code=422, detail="La clave no es válida (32 o más letras, números, - o _).")
+            bridge_secrets.set("bridge-key", key)
+        if body.enabled and not bridge_secrets.get("bridge-key"):
+            raise HTTPException(status_code=422, detail="Falta la clave del puente.")
+        config.bridge_url = url or ""
+        config.bridge_enabled = body.enabled
+        save_config(config)
+        if bridge:
+            bridge.poke()
+        return bridge_info()
+
+    @router.delete("/bridge/key")
+    async def delete_bridge_key() -> dict[str, Any]:
+        bridge_secrets.delete("bridge-key")
+        config.bridge_enabled = False
+        save_config(config)
+        if bridge:
+            bridge.poke()
+        return bridge_info()
+
     @router.get("/status")
     async def status() -> dict[str, Any]:
         return {
@@ -163,6 +216,7 @@ def build_admin_router(
                 if not getattr(p, "is_app", False)  # las APPs se gestionan en su pestaña
             ],
             "hooks": hooks_status(),
+            "bridge": bridge_info(),
             "claude": claude_info(),
             "apk": {**apk_info(apk_provider()), "drop_dir": str(data_dir() / "apk")},
             "recent": list(hub.recent)[:20],

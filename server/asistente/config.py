@@ -47,6 +47,9 @@ class Config:
     idle_seconds: int = 60  # sin tocar la pantalla durante tanto tiempo -> reloj
     clock_24h: bool = True
     clock_seconds: bool = False
+    # Puente por internet (relé de Dash): el PC se conecta hacia fuera; la clave va en el almacén de secretos.
+    bridge_enabled: bool = False
+    bridge_url: str = ""
     # Plugins desactivados desde el panel.
     disabled_plugins: list[str] = field(default_factory=list)
     # Ruta de este fichero (no se guarda): la usa el panel para generar el comando del hook.
@@ -87,6 +90,8 @@ def load_config(path: Path | None = None) -> Config:
             idle_seconds=clamp_idle(data.get("idle_seconds", defaults.idle_seconds)),
             clock_24h=bool(data.get("clock_24h", defaults.clock_24h)),
             clock_seconds=bool(data.get("clock_seconds", defaults.clock_seconds)),
+            bridge_enabled=bool(data.get("bridge_enabled", defaults.bridge_enabled)),
+            bridge_url=str(data.get("bridge_url", defaults.bridge_url)),
             disabled_plugins=[str(p) for p in data.get("disabled_plugins", [])],
             path=path,
         )

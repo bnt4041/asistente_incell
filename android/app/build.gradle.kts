@@ -15,8 +15,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Sube versionCode en cada versión que quieras ofrecer: la app instalada se actualiza si el del PC es mayor.
-        versionCode = 13
-        versionName = "0.5.5"
+        versionCode = 14
+        versionName = "0.5.6"
     }
 
     // Firma con el certificado de android/signing (fuera de git). Sin él (otro equipo) se usa la firma de

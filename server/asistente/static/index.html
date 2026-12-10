@@ -134,6 +134,26 @@
         <p class="muted small">Sin cifrar: úsalo solo en tu red de casa. El emparejamiento con TLS llegará más adelante.</p>
       </article>
 
+      <article class="card" id="puente">
+        <h2>Puente por internet (Dash)</h2>
+        <p class="muted small">Si el móvil no alcanza este PC por la Wi-Fi, puede entrar por un relé con HTTPS. Este PC se conecta hacia fuera: no se abre ningún puerto ni se expone este panel.</p>
+        <p id="bridge-status" class="small" role="status"></p>
+        <form id="bridge-form" class="stack" autocomplete="off">
+          <label class="small">Dirección del puente
+            <input id="bridge-url" type="url" placeholder="https://dash.pirueta.online" spellcheck="false">
+          </label>
+          <label class="small">Clave
+            <input id="bridge-key" type="password" placeholder="Pega aquí tu clave" spellcheck="false" autocomplete="off">
+          </label>
+          <label class="switch small"><input id="bridge-enabled" type="checkbox"> Activar el puente</label>
+          <div class="row">
+            <button type="submit">Guardar</button>
+            <button id="bridge-clear" type="button" class="ghost">Quitar la clave</button>
+          </div>
+        </form>
+        <p class="muted small">Crea tu clave en <a href="https://dash.pirueta.online/cuenta" target="_blank" rel="noopener">dash.pirueta.online/cuenta</a>. Se guarda en el Administrador de credenciales de Windows y no se muestra después. Lo que viaja por el puente pasa descifrado por el servidor del relé; mira su política de privacidad.</p>
+      </article>
+
       <article class="card">
         <h2>App para Android</h2>
         <p id="apk-info" class="muted"></p>

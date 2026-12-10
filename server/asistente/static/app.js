@@ -80,6 +80,7 @@ const HOOK_LABEL = {
 };
 
 function renderStatus(s) {
+  renderBridge(s.bridge);
   $("#srv-dot").className = "dot ok";
   $("#srv-text").textContent = "Servidor activo";
   $("#srv-meta").textContent = `v${s.version} · puerto ${s.port} · activo ${fmtDuration(s.uptime)}`;
@@ -233,6 +234,42 @@ document.querySelectorAll("[data-test]").forEach((button) =>
 $("#open-emulator").addEventListener("click", () =>
   window.open("/emulator", "asistente-emulador", "popup,width=430,height=880"),
 );
+
+// --- Puente por internet (Dash) ------------------------------------------------------------
+
+const BRIDGE_TEXT = {
+  off: "Desactivado.",
+  connecting: "Conectando con el puente…",
+  online: "Conectado al puente: el móvil puede entrar por internet.",
+  error: "No se pudo conectar.",
+};
+
+function renderBridge(bridge) {
+  if (!bridge) return;
+  const status = $("#bridge-status");
+  const text = BRIDGE_TEXT[bridge.state] || "";
+  status.textContent = [text, bridge.detail].filter(Boolean).join(" ") + (bridge.state === "online" && bridge.sessions ? ` Sesiones: ${bridge.sessions}.` : "");
+  status.className = "small " + (bridge.state === "online" ? "ok" : bridge.state === "error" ? "bad" : "muted");
+  const form = $("#bridge-form");
+  if (!form.contains(document.activeElement)) {
+    $("#bridge-url").value = bridge.url || "https://dash.pirueta.online";
+    $("#bridge-enabled").checked = bridge.enabled;
+    $("#bridge-key").placeholder = bridge.has_key ? "Clave guardada (escribe otra para cambiarla)" : "Pega aquí tu clave";
+  }
+  $("#bridge-clear").disabled = !bridge.has_key;
+}
+
+$("#bridge-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  action(async () => {
+    const key = $("#bridge-key").value.trim();
+    await api("/bridge", { enabled: $("#bridge-enabled").checked, url: $("#bridge-url").value.trim(), ...(key ? { key } : {}) }, "PUT");
+    $("#bridge-key").value = "";
+  });
+});
+$("#bridge-clear").addEventListener("click", () => {
+  if (confirm("¿Quitar la clave del puente de este PC? Se desactivará el puente.")) action(() => api("/bridge/key", undefined, "DELETE"));
+});
 
 // --- Vincular el móvil: QR con descarga del APK + enlace directo ---------------------------
 

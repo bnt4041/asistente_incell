@@ -106,3 +106,11 @@ cd ..\android; .\gradlew.bat testDebugUnitTest                  # tests de la ap
 - Los atajos del PC se ejecutan por identificador: el móvil nunca envía rutas, comandos ni teclas,
   y puedes desactivar «Atajos desde el móvil» en el panel. Quien tenga el token puede lanzar los
   atajos que hayas creado (también los de tipo comando), así que no compartas el token.
+
+## Puente por internet (Dash)
+
+Si el Wi-Fi del móvil es malo, el PC y el móvil pueden verse a través de un relé HTTPS, por ejemplo <https://dash.pirueta.online>. Crea tu clave en la web del relé, y en el panel del PC activa **Puente por internet (Dash)** (dirección + clave). Al vincular el móvil por QR recibe también el puente y lo usa como último recurso cuando la red local no responde (la barra de estado muestra «· por el puente»). Solo viajan el WebSocket de la app, la versión, el APK y los iconos; el panel nunca se expone. El token del PC sigue haciendo falta.
+
+## Compilar el exe desde Linux
+
+`tools/build-exe-wine.sh` compila el exe con PyInstaller bajo Wine (imagen `tobix/pywine`). Es una compilación cruzada: prueba el resultado en un Windows real.

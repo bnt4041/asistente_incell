@@ -52,8 +52,8 @@ class PcHttp(private val context: Context) {
     }
 
     /** Versión que ofrece el PC, o `null` si no ofrece ninguna utilizable. */
-    suspend fun latest(s: ServerSettings): UpdateInfo? = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url("http://${s.host}:${s.port}/api/app/version").build()
+    suspend fun latest(s: ServerSettings, via: String = Endpoint.viaFor(s, null)): UpdateInfo? = withContext(Dispatchers.IO) {
+        val request = Endpoint.get(s, via, "/api/app/version").build()
         try {
             http.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw PcError("El PC respondió con el error ${response.code}.")
@@ -70,13 +70,14 @@ class PcHttp(private val context: Context) {
     suspend fun download(
         s: ServerSettings,
         info: UpdateInfo,
+        via: String = Endpoint.viaFor(s, null),
         onProgress: (done: Long, total: Long) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() } // restos de descargas anteriores
         val part = File(dir, "asistente-update.part")
         val target = File(dir, "asistente-update.apk")
-        val request = Request.Builder().url("http://${s.host}:${s.port}/download/asistente.apk").build()
+        val request = Endpoint.get(s, via, "/download/asistente.apk").build()
         try {
             http.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw PcError("El PC respondió con el error ${response.code}.")

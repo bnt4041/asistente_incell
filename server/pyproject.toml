@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
-    "websockets>=12",
+    "websockets>=13",
     "psutil>=6",
     "platformdirs>=4",
     "segno>=1.6",

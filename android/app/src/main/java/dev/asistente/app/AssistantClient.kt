@@ -36,8 +36,12 @@ data class ServerSettings(
     val token: String = "",
     val name: String = "",
     val id: String = "",
+    /** Puente de internet (opcional): `https://dominio` y su clave. Se prueba cuando la red local no responde. */
+    val bridgeUrl: String = "",
+    val bridgeKey: String = "",
 ) {
-    val isComplete get() = host.isNotBlank() && token.isNotBlank()
+    val hasBridge get() = Endpoint.validBridge(bridgeUrl, bridgeKey)
+    val isComplete get() = (host.isNotBlank() || hasBridge) && token.isNotBlank()
 }
 
 enum class Conn { Disconnected, Connecting, Connected, AuthFailed }
@@ -88,6 +92,14 @@ class AssistantClient(
     private val _notices = MutableStateFlow<List<Notice>>(emptyList())
     private val _layout = MutableStateFlow<LauncherLayout?>(null)
     private val _screen = MutableStateFlow(ScreenConfig())
+    private val _viaBridge = MutableStateFlow(false)
+
+    /** `true` mientras la conexión va por el puente de internet y no por la red local. */
+    val viaBridge: StateFlow<Boolean> = _viaBridge.asStateFlow()
+
+    /** Vía de la conexión actual (IP, nombre o [Endpoint.BRIDGE]); `null` si no hay conexión hecha. */
+    @Volatile var activeHost: String? = null
+        private set
 
     /** Aspecto del móvil (reloj en reposo, avisos) y elementos del reposo; valores por omisión hasta que el servidor los envíe. */
     val screen: StateFlow<ScreenConfig> = _screen.asStateFlow()
@@ -124,6 +136,8 @@ class AssistantClient(
     fun connect(s: ServerSettings) {
         settings = s
         preferred = null
+        activeHost = null
+        _viaBridge.value = false
         rotation = 0
         failures = 0
         reconnectJob?.cancel()
@@ -141,7 +155,9 @@ class AssistantClient(
         _state.value = Conn.Connecting
         _error.value = null
         val host = HostPlan.pick(s, rotation, preferred)
-        val request = Request.Builder().url("ws://$host:${s.port}/ws").build()
+        val request = Request.Builder().url(Endpoint.wsUrl(s, host))
+            .apply { if (Endpoint.isBridge(host)) header(Endpoint.KEY_HEADER, s.bridgeKey.trim()) }
+            .build()
         socket = http.newWebSocket(request, Listener(s, host))
     }
 
@@ -227,7 +243,9 @@ class AssistantClient(
                         failures = 0
                         preferred = host // la próxima vez se empieza por la que ha funcionado
                         rotation = 0
-                        if (host != s.host) onHostFound(host)
+                        activeHost = host
+                        _viaBridge.value = Endpoint.isBridge(host)
+                        if (!Endpoint.isBridge(host) && host != s.host) onHostFound(host)
                         _state.value = Conn.Connected
                     }
                 }
@@ -282,10 +300,21 @@ class AssistantClient(
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             stopMic()
+            _viaBridge.value = false
             when (code) {
                 4401 -> {
                     _state.value = Conn.AuthFailed
-                    _error.value = "Token incorrecto"
+                    _error.value = if (Endpoint.isBridge(host)) "El puente no acepta la clave" else "Token incorrecto"
+                }
+
+                4503, 4504, 4429 -> {
+                    _state.value = Conn.Disconnected
+                    _error.value = when (code) {
+                        4503 -> "El PC no está conectado al puente"
+                        4504 -> "El PC no respondió por el puente"
+                        else -> "Puente bloqueado o límite de uso diario superado"
+                    }
+                    scheduleReconnect(s)
                 }
 
                 4426 -> {
@@ -302,6 +331,7 @@ class AssistantClient(
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             stopMic()
+            _viaBridge.value = false
             _state.value = Conn.Disconnected
             _error.value = t.message
             scheduleReconnect(s)

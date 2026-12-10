@@ -74,12 +74,17 @@ def pc_name() -> str:
     return name if _HOST_RE.match(name) else ""
 
 
-def pair_link(host: str, port: int, token: str, name: str = "", server_id: str = "") -> str:
+def pair_link(
+    host: str, port: int, token: str, name: str = "", server_id: str = "", bridge: str = "", bridge_key: str = ""
+) -> str:
     query: dict[str, object] = {"host": host, "port": port, "token": token}
     if name:
         query["name"] = name  # permite reconectar por nombre si la IP cambia
     if server_id:
         query["id"] = server_id  # y reconocer este servidor si hay que buscarlo por la red
+    if bridge and bridge_key:
+        query["bridge"] = bridge  # relé por internet (último recurso si la LAN falla)
+        query["bk"] = bridge_key
     return "asistente://pair?" + urlencode(query)
 
 

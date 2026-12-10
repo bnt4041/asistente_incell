@@ -68,6 +68,7 @@ private const val PENDING_TOUCH = Long.MIN_VALUE
 fun App(vm: MainViewModel) {
     val conn by vm.client.state.collectAsStateWithLifecycle()
     val error by vm.client.lastError.collectAsStateWithLifecycle()
+    val viaBridge by vm.client.viaBridge.collectAsStateWithLifecycle()
     val widgets by vm.client.widgets.collectAsStateWithLifecycle()
     val uis by vm.client.uis.collectAsStateWithLifecycle()
     val notices by vm.client.notices.collectAsStateWithLifecycle()
@@ -167,7 +168,8 @@ fun App(vm: MainViewModel) {
             title = { Text("Vincular con este PC") },
             text = {
                 val who = if (p.name.isNotBlank()) "${p.name} (${p.host}:${p.port})" else "${p.host}:${p.port}"
-                Text("La app se conectará a $who. Confirma solo si es tu ordenador.")
+                val bridge = if (p.hasBridge) " Si la red local falla, usará el puente de ${p.bridgeUrl.removePrefix("https://")}." else ""
+                Text("La app se conectará a $who.$bridge Confirma solo si es tu ordenador.")
             },
             confirmButton = { TextButton(onClick = vm::confirmPairing) { Text("Vincular") } },
             dismissButton = { TextButton(onClick = vm::dismissPairing) { Text("Cancelar") } },
@@ -220,6 +222,7 @@ fun App(vm: MainViewModel) {
             conn,
             error,
             target = settings.name.ifBlank { settings.host },
+            viaBridge = viaBridge,
             dark = dark,
             onToggleTheme = { vm.setThemeMode(if (dark) ThemeMode.Light else ThemeMode.Dark) },
             micActive = micActive,
@@ -288,6 +291,7 @@ private fun StatusBar(
     conn: Conn,
     error: String?,
     target: String,
+    viaBridge: Boolean,
     dark: Boolean,
     onToggleTheme: () -> Unit,
     micActive: Boolean,
@@ -313,7 +317,8 @@ private fun StatusBar(
         Box(Modifier.size(10.dp).background(color, CircleShape))
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
             Text(
-                if (conn == Conn.Connected && target.isNotBlank()) "$label · $target" else label,
+                (if (conn == Conn.Connected && target.isNotBlank()) "$label · $target" else label) +
+                    if (conn == Conn.Connected && viaBridge) " · por el puente" else "",
                 fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (conn != Conn.Connected && !error.isNullOrBlank()) {
@@ -359,6 +364,10 @@ private fun SettingsDialog(
     var host by remember { mutableStateOf(initial.host) }
     var port by remember { mutableStateOf(initial.port.toString()) }
     var token by remember { mutableStateOf(initial.token) }
+    var bridgeUrl by remember { mutableStateOf(initial.bridgeUrl) }
+    var bridgeKey by remember { mutableStateOf(initial.bridgeKey) }
+    val bridgeBlank = bridgeUrl.isBlank() && bridgeKey.isBlank()
+    val bridgeOk = Endpoint.validBridge(bridgeUrl, bridgeKey)
     // Con la conexión ya hecha los datos manuales van plegados: el diálogo es solo un resumen y el QR.
     var manual by remember { mutableStateOf(!initial.isComplete) }
 
@@ -376,6 +385,9 @@ private fun SettingsDialog(
                         if (initial.name.isNotBlank()) "$who · ${initial.host}:${initial.port}" else "$who:${initial.port}",
                         fontWeight = FontWeight.SemiBold,
                     )
+                    if (initial.hasBridge) {
+                        Text("Puente de internet: ${initial.bridgeUrl.removePrefix("https://")}", fontSize = 13.sp, color = MutedColor)
+                    }
                     Text(
                         if (initial.id.isNotBlank()) "Si cambia la IP del PC, la app lo encuentra sola por su nombre."
                         else "Vuelve a escanear el QR para que la app siga al PC si cambia su IP.",
@@ -390,6 +402,17 @@ private fun SettingsDialog(
                     OutlinedTextField(host, { host = it.trim() }, label = { Text("Nombre o IP del PC") }, singleLine = true)
                     OutlinedTextField(port, { port = it.filter(Char::isDigit) }, label = { Text("Puerto") }, singleLine = true)
                     OutlinedTextField(token, { token = it }, label = { Text("Token") }, singleLine = true)
+                    Text("Puente de internet (opcional)", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
+                    OutlinedTextField(
+                        bridgeUrl, { bridgeUrl = it.trim() },
+                        label = { Text("Dirección (https://…)") }, singleLine = true,
+                        isError = !bridgeBlank && !bridgeOk,
+                    )
+                    OutlinedTextField(
+                        bridgeKey, { bridgeKey = it.trim() },
+                        label = { Text("Clave del puente") }, singleLine = true,
+                        isError = !bridgeBlank && !bridgeOk,
+                    )
                 }
                 Text("Tema", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -422,7 +445,7 @@ private fun SettingsDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = host.isNotBlank() && token.isNotBlank() && port.isNotBlank(),
+                enabled = (host.isNotBlank() || bridgeOk) && token.isNotBlank() && port.isNotBlank() && (bridgeBlank || bridgeOk),
                 onClick = {
                     // Si se cambia el equipo a mano, el nombre y el id del anterior ya no valen.
                     val same = host.trim() == initial.host
@@ -430,6 +453,7 @@ private fun SettingsDialog(
                         ServerSettings(
                             host, port.toIntOrNull() ?: 8765, token,
                             name = if (same) initial.name else "", id = if (same) initial.id else "",
+                            bridgeUrl = if (bridgeOk) bridgeUrl.trim() else "", bridgeKey = if (bridgeOk) bridgeKey.trim() else "",
                         )
                     )
                 },

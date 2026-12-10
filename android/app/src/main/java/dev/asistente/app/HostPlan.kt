@@ -6,10 +6,11 @@ package dev.asistente.app
  * PC en la red por su identificador (ver [LanDiscovery]).
  */
 object HostPlan {
-    /** Direcciones a probar, en orden: la última conocida, el nombre del equipo y `nombre.local`. */
+    /** Destinos a probar, en orden: la última IP conocida, el nombre del equipo, `nombre.local` y, si hay, el puente. */
     fun candidates(s: ServerSettings): List<String> {
         val name = s.name.trim()
-        return listOf(s.host.trim(), name, if (name.isNotEmpty() && '.' !in name) "$name.local" else "")
+        return (listOf(s.host.trim(), name, if (name.isNotEmpty() && '.' !in name) "$name.local" else "") +
+            if (s.hasBridge) listOf(Endpoint.BRIDGE) else emptyList()) // el puente, siempre el último recurso
             .filter { it.isNotEmpty() }
             .distinct()
     }

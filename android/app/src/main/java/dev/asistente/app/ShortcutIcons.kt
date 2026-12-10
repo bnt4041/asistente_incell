@@ -45,7 +45,12 @@ import java.util.concurrent.TimeUnit
  *    para que se vuelva a pedir si cambia.
  * Si algo falla se muestra el emoji del atajo.
  */
-class IconLoader(private val context: Context, val settings: StateFlow<ServerSettings>) {
+class IconLoader(
+    private val context: Context,
+    val settings: StateFlow<ServerSettings>,
+    /** Vía de la conexión activa (IP o puente); `null` si aún no hay. */
+    private val activeHost: () -> String? = { null },
+) {
 
     private val memory = LruCache<String, ImageBitmap>(96)
     private val missing = HashSet<String>() // el PC dijo que no hay icono (404): no se insiste
@@ -93,9 +98,8 @@ class IconLoader(private val context: Context, val settings: StateFlow<ServerSet
         if (file.isFile) BitmapFactory.decodeFile(file.path)?.let { return it }
 
         val s = settings.value
-        if (s.host.isBlank() || s.token.isBlank()) return null
-        val request = Request.Builder()
-            .url("http://${s.host}:${s.port}/api/shortcut-icon/${sc.id}")
+        if (!s.isComplete) return null
+        val request = Endpoint.get(s, Endpoint.viaFor(s, activeHost()), "/api/shortcut-icon/${sc.id}")
             .header("Authorization", "Bearer ${s.token}")
             .build()
         val bytes = http.newCall(request).execute().use { response ->
