@@ -169,7 +169,9 @@ fun App(vm: MainViewModel) {
             text = {
                 val who = if (p.name.isNotBlank()) "${p.name} (${p.host}:${p.port})" else "${p.host}:${p.port}"
                 val bridge = if (p.hasBridge) " Si la red local falla, usará el puente de ${p.bridgeUrl.removePrefix("https://")}." else ""
-                if (p.host.isBlank()) {
+                if (p.host.isBlank() && p.token.isNotBlank()) {
+                    Text("La app se conectará a ${p.name.ifBlank { "tu PC" }} por el puente ${p.bridgeUrl.removePrefix("https://")} (y por la red local si la encuentra). Confirma solo si es tu ordenador.")
+                } else if (p.host.isBlank()) {
                     Text("Se guardará el puente ${p.bridgeUrl.removePrefix("https://")}. Falta el token del PC: escríbelo después en los ajustes.")
                 } else {
                     Text("La app se conectará a $who.$bridge Confirma solo si es tu ordenador.")

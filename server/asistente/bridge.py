@@ -101,8 +101,14 @@ def local_get(port: int, path: str, headers: dict[str, str]) -> tuple[int, dict[
 
 
 class BridgeClient:
-    def __init__(self, settings: Callable[[], tuple[bool, str, str]], local_port: Callable[[], int]) -> None:
+    def __init__(
+        self,
+        settings: Callable[[], tuple[bool, str, str]],
+        local_port: Callable[[], int],
+        identity: Callable[[], dict[str, Any]] | None = None,
+    ) -> None:
         self._settings = settings
+        self._identity = identity
         self._port = local_port
         self.state = "off"  # off | connecting | online | error
         self.detail = ""
@@ -177,6 +183,10 @@ class BridgeClient:
                 max_size=1 << 20,
             ) as ws:
                 self._set("online")
+                # Registra en el relé los datos de vinculación (token, nombre…) para el QR de la zona personal.
+                if self._identity is not None:
+                    with contextlib.suppress(Exception):
+                        await ws.send(json.dumps({"t": "register", **self._identity()}))
                 async for raw in ws:
                     self._on_message(url, key, raw)
         except InvalidStatus as err:

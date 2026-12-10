@@ -10,7 +10,10 @@ sealed interface QrTarget {
     data class Direct(val settings: ServerSettings) : QrTarget
 
     /** QR del puente (zona personal de Dash): solo dirección y clave; el resto lo pone el PC ya vinculado. */
-    data class Bridge(val url: String, val key: String) : QrTarget
+    data class Bridge(
+        val url: String, val key: String,
+        val token: String = "", val port: Int = 8765, val name: String = "", val id: String = "",
+    ) : QrTarget
 
     /** El QR es la dirección de la página de vinculación del PC: hay que canjear el código. */
     data class Exchange(val host: String, val port: Int, val code: String) : QrTarget {
@@ -43,7 +46,11 @@ object PairingQr {
         val q = query(uri.rawQuery)
         if (uri.host == "bridge" || uri.authority == "bridge") {
             val b = q["bridge"].orEmpty().trim(); val k = q["bk"].orEmpty().trim()
-            return if (Endpoint.validBridge(b, k)) QrTarget.Bridge(b, k) else null
+            if (!Endpoint.validBridge(b, k)) return null
+            // Con token (QR completo de la zona personal) la app queda configurada del todo.
+            val full = PairingLink.parse("x", q["port"] ?: "8765", q["token"], q["name"], q["id"])
+            return if (q["token"].isNullOrBlank() || full == null) QrTarget.Bridge(b, k)
+            else QrTarget.Bridge(b, k, full.token, full.port, full.name, full.id)
         }
         if (uri.host != "pair" && uri.authority != "pair") return null
         return PairingLink.parse(q["host"], q["port"], q["token"], q["name"], q["id"], q["bridge"], q["bk"])?.let { QrTarget.Direct(it) }

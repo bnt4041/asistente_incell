@@ -91,3 +91,14 @@ class BridgeQrTest {
         org.junit.Assert.assertNull(PairingQr.parse("asistente://bridge?bridge=https%3A%2F%2Fx.com&bk=corta"))
     }
 }
+
+class BridgeFullQrTest {
+    @org.junit.Test
+    fun elQrCompletoTraeElToken() {
+        val key = "k".repeat(43)
+        val t = PairingQr.parse("asistente://bridge?bridge=https%3A%2F%2Fdash.pirueta.online&bk=$key&token=abcDEF123_-xyz&port=8765&name=MI-PC&id=ab12cd34ef56ab12")
+        org.junit.Assert.assertEquals(
+            QrTarget.Bridge("https://dash.pirueta.online", key, "abcDEF123_-xyz", 8765, "MI-PC", "ab12cd34ef56ab12"), t,
+        )
+    }
+}

@@ -77,7 +77,9 @@ def create_app(
     pairing_store = PairingStore()
     secrets = default_store(config.path.parent if config.path else data_dir())
     bridge_client = bridge or BridgeClient(
-        lambda: (config.bridge_enabled, config.bridge_url, secrets.get(BRIDGE_KEY) or ""), lambda: config.port
+        lambda: (config.bridge_enabled, config.bridge_url, secrets.get(BRIDGE_KEY) or ""),
+        lambda: config.port,
+        lambda: {"token": config.token, "port": config.port, "name": pc_name(), "id": config.server_id},
     )
 
     def bridge_params() -> tuple[str, str]:
