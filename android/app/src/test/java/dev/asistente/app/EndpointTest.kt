@@ -75,3 +75,19 @@ class EndpointTest {
         assertEquals(key, ex.bridgeKey)
     }
 }
+
+class BridgeQrTest {
+    private val key = "k".repeat(43)
+
+    @org.junit.Test
+    fun elQrDeLaZonaPersonalDaDireccionYClave() {
+        val t = PairingQr.parse("asistente://bridge?bridge=https%3A%2F%2Fdash.pirueta.online&bk=$key")
+        org.junit.Assert.assertEquals(QrTarget.Bridge("https://dash.pirueta.online", key), t)
+    }
+
+    @org.junit.Test
+    fun rechazaPuenteInseguroOClaveCorta() {
+        org.junit.Assert.assertNull(PairingQr.parse("asistente://bridge?bridge=http%3A%2F%2Fx.com&bk=$key"))
+        org.junit.Assert.assertNull(PairingQr.parse("asistente://bridge?bridge=https%3A%2F%2Fx.com&bk=corta"))
+    }
+}

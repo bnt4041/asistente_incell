@@ -160,6 +160,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when (val target = PairingQr.parse(text)) {
             null -> _message.value = "Ese QR no es de Asistente. Usa el que muestra el panel del PC."
             is QrTarget.Direct -> _pendingPairing.value = target.settings
+            is QrTarget.Bridge -> _pendingPairing.value =
+                _settings.value.copy(bridgeUrl = target.url, bridgeKey = target.key)
             is QrTarget.Exchange -> viewModelScope.launch {
                 try {
                     _pendingPairing.value = pc.exchange(target)
