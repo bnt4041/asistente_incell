@@ -1,0 +1,127 @@
+# Compila el APK, el exe de Windows y el instalador; firma el exe y el instalador con SignPath (Foundation)
+# y publica un release al subir una etiqueta v*. Ver docs/FIRMA.md para el alta en SignPath.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: android-actions/setup-android@v3
+      - name: Compilar y probar
+        working-directory: android
+        run: ./gradlew testDebugUnitTest assembleDebug --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/debug/output-metadata.json
+
+  windows:
+    needs: apk
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: apk-in }
+      - name: Incluir el APK
+        shell: pwsh
+        run: |
+          $apk = Get-ChildItem apk-in -Recurse -Filter app-debug.apk | Select-Object -First 1
+          Copy-Item $apk.FullName server/asistente/apk/asistente.apk -Force
+          $meta = Get-ChildItem apk-in -Recurse -Filter output-metadata.json | Select-Object -First 1
+          $el = (Get-Content $meta.FullName -Raw | ConvertFrom-Json).elements | Select-Object -First 1
+          $sha = (Get-FileHash server/asistente/apk/asistente.apk -Algorithm SHA256).Hash.ToLower()
+          @{ versionCode = [int]$el.versionCode; versionName = [string]$el.versionName; sha256 = $sha } |
+            ConvertTo-Json | Set-Content server/asistente/apk/asistente.json -Encoding utf8
+      - name: Versión
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content server/asistente/apk/asistente.json -Raw | ConvertFrom-Json).versionName
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - name: Exe con PyInstaller
+        shell: pwsh
+        working-directory: server
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python -m pip install --upgrade pip
+          .venv\Scripts\python -m pip install -e ".[tray,voice,build]"
+          cd ..
+          # Sin UPX (menos falsos positivos de antivirus); mismas opciones que tools/build-exe.ps1.
+          (Get-Content tools/build-exe.ps1 -Raw) -replace '--windowed \$mode', '--windowed --noupx $mode' |
+            Set-Content tools/build-exe-ci.ps1
+          .\tools\build-exe-ci.ps1
+      - name: Instalador (Inno Setup)
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.ver.outputs.version }}
+          DIST: ${{ github.workspace }}\dist\Asistente
+        run: |
+          choco install innosetup --no-progress -y
+          & "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe" tools\installer\Asistente.iss
+      - name: Reunir lo que se firma
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force unsigned | Out-Null
+          Copy-Item dist\Asistente-*-setup.exe unsigned\
+          Copy-Item dist\Asistente\Asistente.exe unsigned\Asistente.exe
+      - id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with: { name: unsigned, path: unsigned }
+      # Firma: requiere el alta en SignPath Foundation y estos valores en Settings → Secrets and variables.
+      - name: Firmar con SignPath
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: asistente_incell
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - name: Paquete portable
+        shell: pwsh
+        run: |
+          $out = if (Test-Path signed) { "signed" } else { "unsigned" }
+          if (Test-Path signed) { Copy-Item signed\Asistente.exe dist\Asistente\Asistente.exe -Force }
+          Compress-Archive -Path dist\Asistente -DestinationPath "dist\Asistente-${{ steps.ver.outputs.version }}-windows-x64.zip"
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item "$out\Asistente-*-setup.exe" release\
+          Copy-Item dist\Asistente-*-windows-x64.zip release\
+      - uses: actions/upload-artifact@v4
+        with: { name: release, path: release }
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [apk, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: release, path: release }
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: apk }
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp apk/app-debug.apk "release/asistente-${{ needs.windows.outputs.version }}.apk"
+          gh release create "${GITHUB_REF_NAME}" release/* --repo "$GITHUB_REPOSITORY" \
+            --title "Asistente ${{ needs.windows.outputs.version }}" --generate-notes
