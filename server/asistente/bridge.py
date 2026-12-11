@@ -156,7 +156,9 @@ class BridgeClient:
                 continue
             self._set("connecting")
             try:
-                await self._control(url, key)
+                if await self._control(url, key):
+                    delay = 2.0
+                    continue  # los ajustes cambiaron con la conexión abierta: se vuelve a conectar ya, con los nuevos
                 delay = 2.0
             except BridgeFatal as err:
                 self._set("error", str(err))
@@ -172,7 +174,9 @@ class BridgeClient:
 
     # --- conexión de control ------------------------------------------------------------------
 
-    async def _control(self, url: str, key: str) -> None:
+    async def _control(self, url: str, key: str) -> bool:
+        """Mantiene la conexión de control. Devuelve `True` si se cerró porque cambiaron los ajustes."""
+        changed = False
         try:
             async with connect(
                 ws_url(url, "/pc"),
@@ -187,15 +191,39 @@ class BridgeClient:
                 if self._identity is not None:
                     with contextlib.suppress(Exception):
                         await ws.send(json.dumps({"t": "register", **self._identity()}))
-                async for raw in ws:
-                    self._on_message(url, key, raw)
+                watcher = asyncio.create_task(self._watch_settings(ws, url, key), name="bridge-watch")
+                try:
+                    async for raw in ws:
+                        self._on_message(url, key, raw)
+                finally:
+                    watcher.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        changed = bool(await watcher)
         except InvalidStatus as err:
             raise BridgeFatal(f"El puente respondió {err.response.status_code}: comprueba la dirección.") from err
+        if changed:
+            return True
         # La conexión terminó: ¿con un código que no merece reintento?
         reason = CLOSE_REASONS.get(getattr(ws, "close_code", None) or 0)
         if reason:
             raise BridgeFatal(reason)
         raise ConnectionError("conexión de control cerrada")
+
+    async def _watch_settings(self, ws: ClientConnection, url: str, key: str) -> bool:
+        """Cierra la conexión si cambian la dirección, la clave o el interruptor mientras está abierta.
+
+        La conexión de control dura horas: sin esto, una clave nueva no se usaba hasta que se cortara por su cuenta y
+        el relé seguía viendo al PC con la clave anterior («pc desconectado» para el móvil).
+        """
+        while True:
+            self._wake.clear()  # primero se limpia y luego se compara: un aviso que llegue entre medias no se pierde
+            if self._settings() != (True, url, key):
+                for task in list(self._children):  # las sesiones abiertas con la clave anterior ya no valen
+                    task.cancel()
+                with contextlib.suppress(Exception):
+                    await ws.close()
+                return True
+            await self._wake.wait()
 
     def _on_message(self, url: str, key: str, raw: str | bytes) -> None:
         try:

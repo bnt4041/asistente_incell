@@ -191,12 +191,14 @@ def rec():
 @pytest.fixture
 def admin_client(cfg, settings_file, rec):
     from asistente.app import create_app
+    from asistente.secrets_store import MemoryStore
     from asistente.plugins.claude_events import ClaudeEvents
     from starlette.testclient import TestClient
 
     app = create_app(
         cfg, plugins=[ClaudeEvents()], claude_settings_file=settings_file,
         apk_file=settings_file.parent / "no.apk", runner=rec.runner(), apps_cache=AppsCache(lambda: APPS),
+        secret_store=MemoryStore(),  # nunca las credenciales reales
     )
     with TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 50000)) as c:
         yield c
