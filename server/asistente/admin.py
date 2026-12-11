@@ -30,6 +30,8 @@ from .config import Config, config_path, data_dir, save_config
 from .hub import Hub
 from .icons import IconService, logo_version
 from .layout import LayoutError, LayoutStore, auto_landscape, normalize_layout, prune
+import secrets as secrets_mod
+
 from .bridge import BridgeClient, clean_key, clean_url
 from .pairing import PairingStore
 from .secrets_store import SecretStore, default_store
@@ -180,6 +182,8 @@ def build_admin_router(
             if key is None:
                 raise HTTPException(status_code=422, detail="La clave no es válida (32 o más letras, números, - o _).")
             bridge_secrets.set("bridge-key", key)
+            # La clave de la cuenta es también el token del PC: el móvil entra con ella, por el puente o por la red local.
+            config.token = key
         if body.enabled and not bridge_secrets.get("bridge-key"):
             raise HTTPException(status_code=422, detail="Falta la clave del puente.")
         config.bridge_url = url or ""
@@ -192,6 +196,7 @@ def build_admin_router(
     @router.delete("/bridge/key")
     async def delete_bridge_key() -> dict[str, Any]:
         bridge_secrets.delete("bridge-key")
+        config.token = secrets_mod.token_urlsafe(24)  # sin cuenta, vuelve a un token local propio
         config.bridge_enabled = False
         save_config(config)
         if bridge:

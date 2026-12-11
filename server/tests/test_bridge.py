@@ -91,3 +91,13 @@ def test_pair_link_con_puente():
     link = pair_link("10.0.0.2", 8765, "tok", "PC", "ab", "https://x.com", KEY)
     assert link.endswith(f"&bridge=https%3A%2F%2Fx.com&bk={KEY}")
     assert "bridge" not in pair_link("10.0.0.2", 8765, "tok", "PC", "ab")
+
+
+def test_la_clave_de_la_cuenta_es_el_token_del_pc(client):
+    before = client.get("/admin/pairing", headers=ADMIN).json()["token"]
+    assert before != KEY
+    client.put("/admin/bridge", headers=ADMIN, json={"enabled": True, "url": "https://x.com", "key": KEY})
+    assert client.get("/admin/pairing", headers=ADMIN).json()["token"] == KEY
+    client.delete("/admin/bridge/key", headers=ADMIN)
+    after = client.get("/admin/pairing", headers=ADMIN).json()["token"]
+    assert after not in (KEY, before)  # sin cuenta, vuelve a un token local nuevo

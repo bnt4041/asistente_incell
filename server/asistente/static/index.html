@@ -134,6 +134,18 @@
         <p class="muted small">Sin cifrar: úsalo solo en tu red de casa. El emparejamiento con TLS llegará más adelante.</p>
       </article>
 
+      <div id="setup" class="overlay" hidden>
+        <form id="setup-form" class="card stack" autocomplete="off">
+          <h2>Conecta con tu cuenta</h2>
+          <p>Para usar el asistente desde el móvil necesitas la <strong>clave</strong> de tu cuenta de <a href="https://dash.pirueta.online/cuenta" target="_blank" rel="noopener">dash.pirueta.online</a>. Esa clave es también el token de este PC.</p>
+          <input id="setup-key" type="password" placeholder="Pega aquí tu clave" spellcheck="false" autocomplete="off" required>
+          <p id="setup-error" class="small bad" role="alert"></p>
+          <div class="row">
+            <button type="submit">Conectar</button>
+            <button id="setup-skip" type="button" class="ghost">Ahora no (solo red local)</button>
+          </div>
+        </form>
+      </div>
       <article class="card" id="puente">
         <h2>Puente por internet (Dash)</h2>
         <p class="muted small">Si el móvil no alcanza este PC por la Wi-Fi, puede entrar por un relé con HTTPS. Este PC se conecta hacia fuera: no se abre ningún puerto ni se expone este panel.</p>

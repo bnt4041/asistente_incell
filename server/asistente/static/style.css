@@ -465,3 +465,7 @@ h3.sub { margin: 18px 0 6px; font-size: 13px; font-weight: 700; letter-spacing: 
 #bridge-form label { display: grid; gap: 4px; }
 #bridge-form input[type="url"], #bridge-form input[type="password"] { width: 100%; }
 #bridge-form .switch { display: flex; align-items: center; gap: 8px; }
+
+.overlay{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(10,12,20,.6);padding:16px}
+.overlay[hidden]{display:none}
+.overlay .card{max-width:440px;width:100%}

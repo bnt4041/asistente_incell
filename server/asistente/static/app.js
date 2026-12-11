@@ -246,6 +246,10 @@ const BRIDGE_TEXT = {
 
 function renderBridge(bridge) {
   if (!bridge) return;
+  // Primera vez (sin clave): se pide la clave de la cuenta, que hace de token del PC.
+  let skipped = false;
+  try { skipped = localStorage.getItem("setup-skipped") === "1"; } catch { /* sin almacenamiento */ }
+  if (!$("#setup").dataset.busy) $("#setup").hidden = bridge.has_key || skipped;
   const status = $("#bridge-status");
   const text = BRIDGE_TEXT[bridge.state] || "";
   status.textContent = [text, bridge.detail].filter(Boolean).join(" ") + (bridge.state === "online" && bridge.sessions ? ` Sesiones: ${bridge.sessions}.` : "");
@@ -346,3 +350,28 @@ startPhone(
 
 refresh();
 setInterval(refresh, 2000);
+
+$("#setup-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const box = $("#setup");
+  box.dataset.busy = "1";
+  $("#setup-error").textContent = "";
+  try {
+    await api("/bridge", { enabled: true, url: "https://dash.pirueta.online", key: $("#setup-key").value.trim() }, "PUT");
+    $("#setup-key").value = "";
+    for (let i = 0; i < 20; i++) { // espera a ver si el relé acepta la clave
+      await new Promise((r) => setTimeout(r, 750));
+      const b = await api("/bridge");
+      if (b.state === "online") { delete box.dataset.busy; box.hidden = true; return; }
+      if (b.state === "error") throw new Error(b.detail || "El relé no ha aceptado la clave.");
+    }
+    throw new Error("No se pudo conectar con el relé. Comprueba tu conexión.");
+  } catch (e) {
+    $("#setup-error").textContent = e.message || String(e);
+    delete box.dataset.busy;
+  }
+});
+$("#setup-skip").addEventListener("click", () => {
+  try { localStorage.setItem("setup-skipped", "1"); } catch { /* sin almacenamiento */ }
+  $("#setup").hidden = true;
+});

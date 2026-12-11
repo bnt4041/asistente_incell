@@ -163,7 +163,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             is QrTarget.Bridge -> _pendingPairing.value = _settings.value.copy(
                 bridgeUrl = target.url, bridgeKey = target.key,
             ).let {
-                if (target.token.isEmpty()) it
+                // La clave de la cuenta es también el token del PC: el QR de la zona personal no lleva otro.
+                if (target.token.isEmpty()) it.copy(token = target.key)
                 else it.copy(token = target.token, port = target.port, name = target.name, id = target.id)
             }
             is QrTarget.Exchange -> viewModelScope.launch {

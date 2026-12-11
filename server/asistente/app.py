@@ -79,7 +79,6 @@ def create_app(
     bridge_client = bridge or BridgeClient(
         lambda: (config.bridge_enabled, config.bridge_url, secrets.get(BRIDGE_KEY) or ""),
         lambda: config.port,
-        lambda: {"token": config.token, "port": config.port, "name": pc_name(), "id": config.server_id},
     )
 
     def bridge_params() -> tuple[str, str]:
