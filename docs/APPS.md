@@ -260,10 +260,30 @@ Cualquier APP instalada se puede **exportar** (*Exportar .zip*) y pasar a otra p
 `.py`, `.json`, `.md`, `.txt`, `.png`, `.svg`, `.jpg`, `.jpeg` y `.webp`; los ejecutables (`.exe`, `.dll`,
 `.bat`, `.ps1`, `.js`, `.sh`…) se rechazan, igual que las rutas absolutas, `..` y los enlaces simbólicos.
 
-### Aparecer en el catálogo
+### Publicar en la comunidad (Dash)
 
-El catálogo de la pestaña **APPs** lee un `index.json` publicado en un repositorio. El del proyecto está en
-`apps/index.json` de este repositorio. Formato:
+La forma más fácil de que otras personas instalen tu APP: súbela en **https://dash.pirueta.online/apps**
+(*Publica la tuya*) con tu cuenta de GitHub o Google.
+
+1. Comprime la carpeta de tu APP en un `.zip` (con `app.json` en la raíz, o dentro de una única carpeta).
+2. Súbela. Dash comprueba el formato (mismas reglas y límites que arriba), el manifiesto, la sintaxis y
+   pasa el análisis de código; después la **reempaqueta** de forma limpia y espera a que una persona
+   administradora la revise. Verás su estado en *Tus APPs* (en revisión / publicada / rechazada, con nota).
+3. Al publicarse aparece en la pestaña **APPs → Catálogo** de todos los asistentes, marcada como
+   «comunidad». El asistente descarga el paquete, **comprueba su SHA-256** contra el del catálogo y vuelve a
+   revisarlo (permisos y código) antes de instalar.
+
+Reglas: máximo 10 APPs por cuenta y 10 subidas al día; el `id` es tuyo mientras la APP exista (nadie más
+puede subir versiones con ese id) y no puede ser uno reservado (`translator`, `office`, `teams`…); para
+actualizar, sube el mismo `id` con una `version` mayor (no se puede reescribir una versión ya publicada).
+Las APPs con código «avanzado» (que sale de lo que ofrece el SDK) se revisan con más detalle. Cualquier
+persona con cuenta puede avisar de un problema desde la ficha de la APP; las APPs que incumplan las normas
+(malware, recogida de datos sin aviso, derechos de terceros…) se retiran. Al borrar tu cuenta se borran tus APPs.
+
+### Aparecer en un catálogo propio
+
+El catálogo de la pestaña **APPs** lee uno o varios `index.json` (por defecto el de Dash y el de este
+repositorio, `apps/index.json`). Dash sirve el suyo en `https://dash.pirueta.online/store/index.json`. Formato:
 
 ```json
 {
@@ -284,12 +304,14 @@ El catálogo de la pestaña **APPs** lee un `index.json` publicado en un reposit
 
 - `id`, `name` y `repo` son obligatorios; `repo` es una dirección de GitHub o un `.zip` `https`.
 - `subdir` es opcional (ruta dentro del repositorio, sin `..`).
+- `sha256` es opcional (64 caracteres hexadecimales): si está, el asistente rechaza un `.zip` que no coincida.
+  `community: true` y `permissions` (lista) los rellena Dash para mostrar el origen y lo que pedirá la APP.
 - Las entradas inválidas se ignoran. Instalar desde el catálogo pasa por el mismo flujo de revisión que
   cualquier otro origen: el catálogo **no concede confianza**.
 - Para usar otro catálogo (el de tu empresa, por ejemplo) arranca el asistente con la variable de entorno
-  `ASISTENTE_APPS_INDEX=https://…/index.json`.
+  `ASISTENTE_APPS_INDEX=https://…/index.json` (varios, separados por comas; si un id se repite, gana el primero).
 
-Para proponer tu APP en el catálogo de este proyecto: súbela a un repositorio público y abre una
+También puedes proponer tu APP en el catálogo de este repositorio: súbela a un repositorio público y abre una
 *pull request* que añada una entrada a `apps/index.json`.
 
 ## Crear APPs con IA

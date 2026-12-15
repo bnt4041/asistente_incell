@@ -215,11 +215,16 @@ def zip_candidates(url: str, subdir: str = "") -> list[tuple[str, str]]:
     raise PackageError("Usa la dirección de un repositorio de GitHub o de un fichero .zip (https)")
 
 
-def fetch_package(url: str, subdir: str = "", fetch: Fetcher = http_fetch) -> AppPackage:
+def fetch_package(url: str, subdir: str = "", fetch: Fetcher = http_fetch, sha256: str = "") -> AppPackage:
+    """Descarga y revisa una APP. Con `sha256` (el del catálogo), el zip descargado debe coincidir."""
     last: PackageError | None = None
     for zip_url, sub in zip_candidates(url, subdir):
         try:
-            return read_zip(fetch(zip_url), subdir=sub, source=url if not sub else f"{url} ({sub})")
+            pkg = read_zip(fetch(zip_url), subdir=sub, source=url if not sub else f"{url} ({sub})")
         except PackageError as exc:
             last = exc
+            continue
+        if sha256 and pkg.sha256 != sha256.lower():
+            raise PackageError("El paquete descargado no coincide con la huella (SHA-256) del catálogo: no se instala")
+        return pkg
     raise last or PackageError("No se pudo obtener la APP")

@@ -66,10 +66,10 @@ export function initApps(root) {
     reviewBox.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 
-  async function inspect(url, subdir = "") {
+  async function inspect(url, subdir = "", sha256 = "") {
     say("Descargando y revisando la APP…");
     try {
-      showReview(await api("/store/inspect", { url, subdir }));
+      showReview(await api("/store/inspect", { url, subdir, ...(sha256 ? { sha256 } : {}) }));
       say("");
     } catch (error) {
       reviewBox.hidden = true;
@@ -252,12 +252,19 @@ export function initApps(root) {
     try {
       const { entries, error, url } = await api(`/store/catalog${refresh ? "?refresh=true" : ""}`);
       remoteMsg.textContent = error ? `No se pudo leer el catálogo (${error}). Origen: ${url}` : entries.length ? `Origen: ${url}` : "El catálogo está vacío.";
-      remoteEl.replaceChildren(...entries.map((e) => h("article", { class: "app-card" },
-        h("div", { class: "app-head" }, h("span", { class: "app-icon" }, glyph(e.icon)),
-          h("div", { class: "what" }, h("strong", { text: e.name }), h("small", { text: ` ${e.version ? `v${e.version}` : ""}${e.author ? ` · ${e.author}` : ""}` }))),
-        e.description ? h("p", { class: "muted small", text: e.description }) : null,
-        h("div", { class: "row" }, h("button", { type: "button", text: e.installed ? "Reinstalar / actualizar" : "Revisar e instalar", onclick: () => inspect(e.repo, e.subdir) })),
-      )));
+      const installedVersion = (id) => (state.data?.apps || []).find((a) => a.id === id)?.version || "";
+      remoteEl.replaceChildren(...entries.map((e) => {
+        const current = e.installed ? installedVersion(e.id) : "";
+        const update = e.installed && e.version && current && current !== e.version;
+        return h("article", { class: "app-card" },
+          h("div", { class: "app-head" }, h("span", { class: "app-icon" }, glyph(e.icon)),
+            h("div", { class: "what" }, h("strong", { text: e.name }), h("small", { text: ` ${e.version ? `v${e.version}` : ""}${e.author ? ` · ${e.author}` : ""}` }),
+              e.community ? h("small", { class: "muted", text: " · comunidad" }) : null)),
+          e.description ? h("p", { class: "muted small", text: e.description }) : null,
+          e.community ? h("p", { class: "muted small", text: e.permissions.length ? `Pedirá: ${e.permissions.join(", ")}` : "No pide permisos." }) : null,
+          h("div", { class: "row" }, h("button", { type: "button", text: update ? `Actualizar a v${e.version}` : e.installed ? "Reinstalar" : "Revisar e instalar", onclick: () => inspect(e.repo, e.subdir, e.sha256) })),
+        );
+      }));
     } catch (error) {
       remoteMsg.textContent = error.message;
     }
@@ -289,6 +296,7 @@ export function initApps(root) {
     h("article", { class: "card" },
       h("h2", { text: "Para desarrolladores" }),
       h("p", { class: "small", text: "Escribir y publicar tus propias APPs es muy sencillo: un app.json y un main.py. La guía completa está en docs/APPS.md del repositorio (y en la carpeta del asistente). Cualquier APP instalada se puede exportar como .zip para compartirla o subirla a GitHub." }),
+      h("p", { class: "small" }, "Para que aparezca en el catálogo de la comunidad, súbela en ", h("a", { href: "https://dash.pirueta.online/apps#publicar", target: "_blank", rel: "noopener", text: "dash.pirueta.online/apps" }), " con tu cuenta; una persona la revisa antes de publicarla."),
     ),
   );
 

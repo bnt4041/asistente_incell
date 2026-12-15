@@ -300,3 +300,50 @@ def test_generate_route_errors(cfg, settings_file):
     ai = AIService(MemoryStore(), complete=lambda s, u: "no sé", environ={})
     with make_client(cfg, settings_file, ai_service=ai) as c:
         assert c.post("/admin/store/generate", json={"prompt": "x"}, headers=ADMIN).status_code == 422
+
+
+# --- catálogo de la comunidad (Dash) ---------------------------------------------------------------------
+
+def test_catalog_merges_sources_and_survives_one_failing():
+    good = json.dumps({"apps": [
+        {"id": "reloj", "name": "Reloj", "repo": "https://d.test/store/zip/reloj/1.0.0.zip", "community": True, "sha256": "A" * 64, "permissions": ["notify"]},
+        {"id": "dup", "name": "Dash", "repo": "https://d.test/store/zip/dup/1.0.0.zip", "community": True}]}).encode()
+    repo = json.dumps({"apps": [{"id": "dup", "name": "Repo", "repo": "https://github.com/u/r"},
+                                 {"id": "cronometro", "name": "Cronómetro", "repo": "https://github.com/u/r"}]}).encode()
+
+    def fetch(url, limit=0):
+        if "caido" in url:
+            raise PackageError("sin red")
+        return good if "dash" in url else repo
+
+    cat = RemoteCatalog("https://caido.test/i.json, https://dash.test/i.json,https://repo.test/i.json", fetch=fetch)
+    entries = cat.get()
+    assert [e["id"] for e in entries] == ["dup", "reloj", "cronometro"]       # comunidad primero; el primer origen gana
+    assert entries[0]["name"] == "Dash" and entries[1]["sha256"] == "a" * 64 and entries[1]["permissions"] == ["notify"]
+    assert entries[2]["community"] is False and entries[2]["sha256"] == ""
+    with pytest.raises(PackageError):
+        RemoteCatalog("https://caido.test/i.json", fetch=fetch).get()
+
+
+def test_inspect_passes_catalog_sha256_and_rejects_a_tampered_zip(api):
+    from asistente.appsys.package import export_zip
+    blob = export_zip({"app.json": json.dumps({"id": "reloj", "name": "Reloj", "version": "1.0.0"}).encode(), "main.py": b"x = 1\n"})
+    import hashlib
+    from asistente.appsys import package as pkg_mod
+    ok = hashlib.sha256(blob).hexdigest()
+    real = pkg_mod.fetch_package
+
+    def via_fetch(url, subdir="", sha256=""):
+        return real(url, subdir, fetch=lambda u: blob, sha256=sha256)
+
+    import asistente.appsys.routes as routes
+    original = routes.fetch_package
+    routes.fetch_package = via_fetch
+    try:
+        good = api.post("/admin/store/inspect", json={"url": "https://d.test/a.zip", "sha256": ok}, headers=ADMIN)
+        assert good.status_code == 200
+        bad = api.post("/admin/store/inspect", json={"url": "https://d.test/a.zip", "sha256": "0" * 64}, headers=ADMIN)
+        assert bad.status_code == 422 and "huella" in bad.json()["detail"]
+        assert api.post("/admin/store/inspect", json={"url": "https://d.test/a.zip", "sha256": "zz"}, headers=ADMIN).status_code == 422
+    finally:
+        routes.fetch_package = original

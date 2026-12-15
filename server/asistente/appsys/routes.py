@@ -40,6 +40,7 @@ class SettingsIn(BaseModel):
 class InspectIn(BaseModel):
     url: str = Field(max_length=300)
     subdir: str = Field(default="", max_length=120)
+    sha256: str = Field(default="", max_length=64, pattern=r"^([0-9a-fA-F]{64})?$")
 
 
 class InstallIn(BaseModel):
@@ -120,7 +121,8 @@ def build_apps_router(
     @router.post("/inspect")
     async def inspect(body: InspectIn) -> dict[str, Any]:
         try:
-            pkg = await asyncio.to_thread(fetch or fetch_package, body.url, body.subdir)
+            extra = {"sha256": body.sha256} if body.sha256 else {}
+            pkg = await asyncio.to_thread(fetch or fetch_package, body.url, body.subdir, **extra)
         except PackageError as exc:
             raise fail(exc) from exc
         return review(pkg, staging.put(pkg))
