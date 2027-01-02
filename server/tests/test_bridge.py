@@ -101,3 +101,76 @@ def test_la_clave_de_la_cuenta_es_el_token_del_pc(client):
     client.delete("/admin/bridge/key", headers=ADMIN)
     after = client.get("/admin/pairing", headers=ADMIN).json()["token"]
     assert after not in (KEY, before)  # sin cuenta, vuelve a un token local nuevo
+
+
+class FakeRelay:
+    """Relé de pruebas: anota con qué clave se conecta el PC y cuándo se cierra cada conexión de control."""
+
+    def __init__(self) -> None:
+        self.keys: list[str] = []
+        self.closed: list[str] = []
+
+    async def handler(self, ws) -> None:  # noqa: ANN001
+        key = ws.request.headers.get("X-Puente-Key", "")
+        self.keys.append(key)
+        try:
+            await ws.wait_closed()
+        finally:
+            self.closed.append(key)
+
+
+async def _until(predicate, timeout: float = 5.0) -> None:
+    import asyncio
+
+    loop = asyncio.get_running_loop()
+    end = loop.time() + timeout
+    while not predicate():
+        assert loop.time() < end, "no ocurrió a tiempo"
+        await asyncio.sleep(0.02)
+
+
+async def test_cambiar_la_clave_con_la_conexion_abierta_reconecta_con_la_nueva():
+    import asyncio
+
+    import websockets
+
+    relay = FakeRelay()
+    async with websockets.serve(relay.handler, "127.0.0.1", 0) as server:
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        settings = {"value": (True, url, KEY)}
+        client = BridgeClient(lambda: settings["value"], lambda: 8765)
+        await client.start()
+        try:
+            await _until(lambda: client.status()["state"] == "online" and relay.keys == [KEY])
+
+            client.poke()  # un aviso sin cambios no reconecta
+            await asyncio.sleep(0.4)
+            assert relay.keys == [KEY] and relay.closed == []
+
+            new = "n" * 43
+            settings["value"] = (True, url, new)
+            client.poke()
+            await _until(lambda: relay.keys == [KEY, new])  # vuelve a conectar con la clave nueva...
+            await _until(lambda: relay.closed == [KEY])  # ...y la conexión antigua se cierra
+            await _until(lambda: client.status()["state"] == "online")
+        finally:
+            await client.stop()
+
+
+async def test_desactivar_el_puente_con_la_conexion_abierta_la_cierra():
+    import websockets
+
+    relay = FakeRelay()
+    async with websockets.serve(relay.handler, "127.0.0.1", 0) as server:
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        settings = {"value": (True, url, KEY)}
+        client = BridgeClient(lambda: settings["value"], lambda: 8765)
+        await client.start()
+        try:
+            await _until(lambda: relay.keys == [KEY])
+            settings["value"] = (False, url, KEY)
+            client.poke()
+            await _until(lambda: relay.closed == [KEY])
+            await _until(lambda: client.status()["state"] == "off")
+        finally:
+            await client.stop()

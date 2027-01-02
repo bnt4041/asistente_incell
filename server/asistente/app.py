@@ -38,7 +38,7 @@ from .plugins import Plugin, default_plugins
 from .plugins.claude_events import ClaudeEvents
 from .plugins.shortcuts import Shortcuts
 from .plugins.system_stats import SystemStats
-from .secrets_store import default_store
+from .secrets_store import SecretStore, default_store
 from .security import require_local
 from .shortcuts import Runner, ShortcutStore, public_view
 
@@ -71,11 +71,12 @@ def create_app(
     claude_usage: ClaudeUsage | None = None,
     advertise: bool = False,
     bridge: BridgeClient | None = None,
+    secret_store: SecretStore | None = None,
 ) -> FastAPI:
     hub = Hub(speak=config.speak)
     hub.apply_config(config)
     pairing_store = PairingStore()
-    secrets = default_store(config.path.parent if config.path else data_dir())
+    secrets = secret_store or default_store(config.path.parent if config.path else data_dir())
     bridge_client = bridge or BridgeClient(
         lambda: (config.bridge_enabled, config.bridge_url, secrets.get(BRIDGE_KEY) or ""),
         lambda: config.port,

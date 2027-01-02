@@ -10,6 +10,7 @@ from asistente.appsys.stt import SttService
 from asistente.claude_usage import ClaudeUsage, TranscriptUsage
 from asistente.icons import IconService
 from asistente.plugins.claude_events import ClaudeEvents
+from asistente.bridge import BridgeClient
 from asistente.secrets_store import MemoryStore
 
 def _no_network(url, limit=0):
@@ -47,6 +48,9 @@ def make_client(cfg, settings_file, *, claude_usage=None, remote=False, plugins=
         # Sin red: el catálogo remoto falla de forma controlada; sin descargar modelos de voz.
         remote_catalog=remote_catalog if remote_catalog is not None else RemoteCatalog("https://catalogo.test/index.json", fetch=_no_network),
         stt_service=stt_service if stt_service is not None else SttService(None),
+        # Sin tocar la clave real del puente (Administrador de credenciales) ni conectar con ningún relé.
+        secret_store=MemoryStore(),
+        bridge=BridgeClient(lambda: (False, "", ""), lambda: 8765),
         # Sin leer las sesiones reales de Claude Code del usuario.
         claude_usage=claude_usage if claude_usage is not None else ClaudeUsage(None, TranscriptUsage(root=settings_file.parent / "sin-sesiones")),
     )
